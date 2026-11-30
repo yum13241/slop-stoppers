@@ -37,6 +37,7 @@ npm run worker:dev # build, then Worker + room Durable Object locally (serves di
 | `public/game/modeldef.txt` | Sprite+frame to model+clip mapping, plus the shared color palette |
 | `src/shared/defs/` | Tokenizer, DECORATE parser/compiler, MODELDEF parser |
 | `src/shared/sim/weapons.ts` | The weapon state machine (runs on client and, later, the server) |
+| `src/shared/sim/movement.ts` | Player movement and box collision (Quake or Doom style, from DECORATE) |
 | `src/client/` | Range, gallery, viewmodel, model loading |
 | `src/server/worker.ts` | Worker + `Room` Durable Object (currently just relays messages) |
 | `tools/` | Asset converter (FBX to glTF) and its manifest |
@@ -64,6 +65,22 @@ It reads like GZDoom's DECORATE, with these differences:
 - From ZScript: trailing `;`, `Default { }`, `States(Weapon)`, and `{ A_One(); A_Two(); }` blocks
   (plain calls only).
 - GZDoom actions we haven't implemented load as warnings, not errors.
+
+## Movement
+
+Player classes in `public/game/decorate/player.txt` (anything inheriting `PlayerPawn`) set the
+movement with `Player.*` properties, in Quake units (32 per meter) per second:
+
+| Class | Style |
+|---|---|
+| `SS_Player` (default) | **HybridMove**: QuakeWorld, plus hold-to-bunnyhop, Quake 3-style stair jumping, and Squake-style speed caps |
+| `SS_PlayerQW` | Plain QuakeWorld: no autojump (jumps buffer like QW's), no caps, no air step-up |
+| `SS_PlayerDoom` | Doom: `Player.Thrust` plus `Player.DoomFriction` per tic, GZDoom's `sv_aircontrol 0.25` |
+
+These classes are presets; every `Player.*` number is meant to become a slider in the host menu.
+
+The Quake path follows QuakeWorld's `pmove.c` (GPL). Credits and terms for everything we took from
+elsewhere (Quake, ZMovement, Squake) are in `THIRD_PARTY.md`. Thank you my man Ivory.
 
 ## MODELDEF dialect
 

@@ -1,0 +1,65 @@
+// Player movement. Speeds and accelerations are in Quake units per second (32 units = 1 meter),
+// so they line up with QuakeWorld/Quake 3 numbers; Doom-only properties are per tic like Doom's.
+// The range cycles through every PlayerPawn class with M, so you can compare them live.
+
+// The default, "HybridMove": QuakeWorld movement (strafe-jumping works), plus:
+//  - hold jump to keep bunnyhopping, and takeoff tics get ground acceleration (no friction), so
+//    holding forward + jump from a standstill gets you up to speed instead of hopping in place
+//  - Quake 3-style stair jumping: hopping into a step lifts you onto it instead of stopping you
+//  - Squake-style caps: on every jump, speed past 1.4x run speed keeps only 65% of the excess,
+//    and nothing keeps more than 2x, so strafe-jumping pays off but can't run away
+// These are all Player.* numbers on purpose: they're meant to become host sliders, with these
+// classes as presets.
+Actor SS_Player : PlayerPawn
+{
+	Tag "HybridMove"
+	Player.MoveType "Quake"
+	Player.MaxSpeed 320
+	Player.Accelerate 10
+	Player.AirAccelerate 10
+	Player.AirWishCap 30
+	Player.Friction 4
+	Player.StopSpeed 100
+	Player.Gravity 800
+	Player.JumpZ 270
+	Player.AutoJump 1
+	Player.JumpAccel 1
+	Player.AirStepUp 1
+	Player.MaxHopSpeed 0
+	Player.HopSoftCap 1.4
+	Player.HopSoftCapKeep 0.65
+	Player.HopHardCap 2.0
+	Player.StepHeight 18
+	Player.Radius 14
+	Player.Height 56
+	Player.ViewHeight 50
+}
+
+// Plain QuakeWorld: no autojump (release and press again; pressing in the air buffers the jump
+// for the landing tic) and no caps. The sweaty one.
+Actor SS_PlayerQW : SS_Player
+{
+	Tag "QuakeWorld"
+	Player.AutoJump 0
+	Player.JumpAccel 0
+	Player.AirStepUp 0
+	Player.HopSoftCap 0
+	Player.HopHardCap 0
+}
+
+// Doom (as GZDoom plays it): thrust plus 0.90625 friction per tic, so you run at about 16.7 units
+// per tic (583 per second). Air control is GZDoom's sv_aircontrol 0.25 rather than Doom's 1/256
+// (Doom had no jumping, so it never needed any), which comes with GZDoom's matching air friction.
+Actor SS_PlayerDoom : SS_Player
+{
+	Tag "Doom"
+	Player.MoveType "Doom"
+	Player.Thrust 1.5625
+	Player.DoomFriction 0.90625
+	Player.AirControl 0.25
+	Player.AirStepUp 0
+	Player.Gravity 1225
+	Player.JumpZ 280
+	Player.HopSoftCap 0
+	Player.HopHardCap 0
+}

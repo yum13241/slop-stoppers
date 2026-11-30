@@ -1,0 +1,263 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import { ClassInfo, compileClasses, loadDecorate } from "../src/shared/defs/compile";
+import { Aabb, MoveInput, moveParams, PlayerMover, UNITS_PER_METER } from "../src/shared/sim/movement";
+
+let classes: Map<string, ClassInfo>;
+
+beforeAll(async () =>
+{
+	const root = join(__dirname, "../public/game");
+	const defs = await loadDecorate("decorate.txt", async (path) => readFileSync(join(root, path), "utf8"));
+	classes = compileClasses(defs).classes;
+});
+
+const floor: Aabb = { min: { x: -500, y: -1, z: -500 }, max: { x: 500, y: 0, z: 500 } };
+const box = (x: number, z: number, w: number, h: number, d: number): Aabb =>
+	({ min: { x: x - w / 2, y: 0, z: z - d / 2 }, max: { x: x + w / 2, y: h, z: z + d / 2 } });
+
+const ups = (mover: PlayerMover) => mover.horizontalSpeed * UNITS_PER_METER;
+const input = (partial: Partial<MoveInput>): MoveInput => ({ forward: 0, side: 0, jump: false, yaw: 0, ...partial });
+
+function player(name = "SS_Player", world: Aabb[] = [floor]): PlayerMover
+{
+	const mover = new PlayerMover(moveParams(classes.get(name.toLowerCase())!));
+	mover.tick(input({}), world);
+	return mover;
+}
+
+function run(mover: PlayerMover, cmd: MoveInput, tics: number, world: Aabb[] = [floor]): void
+{
+	for (let i = 0; i < tics; i++)
+		mover.tick(cmd, world);
+}
+
+describe("Quake movement", () =>
+{
+	it("runs at 320 units per second and no faster on the ground", () =>
+	{
+		const mover = player();
+		run(mover, input({ forward: 1 }), 35);
+		expect(ups(mover)).toBeCloseTo(320, 0);
+		run(mover, input({ forward: 1, side: 1 }), 35);
+		expect(ups(mover)).toBeLessThanOrEqual(320.5);
+	});
+
+	it("stops within about half a second of letting go (QuakeWorld friction)", () =>
+	{
+		const mover = player();
+		run(mover, input({ forward: 1 }), 35);
+		run(mover, input({}), 21);
+		expect(ups(mover)).toBe(0);
+	});
+
+	it("jumps about 45 units high (270^2 / (2 * 800))", () =>
+	{
+		const mover = player();
+		let peak = 0;
+		mover.tick(input({ jump: true }), [floor]);
+		for (let i = 0; i < 60; i++)
+		{
+			mover.tick(input({}), [floor]);
+			peak = Math.max(peak, mover.position.y * UNITS_PER_METER);
+		}
+		expect(peak).toBeGreaterThan(42);
+		expect(peak).toBeLessThan(47);
+		expect(mover.onGround).toBe(true);
+	});
+
+	it("keeps its speed through a bunnyhop: no friction on the landing tic while jump is held", () =>
+	{
+		const held = player();
+		run(held, input({ forward: 1 }), 35);
+		run(held, input({ jump: true }), 40);
+		const released = player();
+		run(released, input({ forward: 1 }), 35);
+		run(released, input({ jump: true }), 1);
+		run(released, input({}), 39);
+		expect(ups(held)).toBeGreaterThan(300);
+		expect(ups(released)).toBeLessThan(ups(held));
+	});
+
+	// Ideal strafe-jumping: always look along your velocity while holding a strafe key, so the
+	// wish direction stays at 90 degrees to it. That's the most speed air control can add.
+	function strafeJump(mover: PlayerMover, tics: number, check?: () => void): number
+	{
+		let best = 0;
+		for (let i = 0; i < tics; i++)
+		{
+			const yaw = Math.atan2(-mover.velocity.x, -mover.velocity.z);
+			mover.tick(input({ side: 1, jump: mover.params.autoJump || i % 2 === 0, yaw }), [floor]);
+			check?.();
+			best = Math.max(best, ups(mover));
+		}
+		return best;
+	}
+
+	it("caps air speed at Player.MaxHopSpeed however you strafe, when it's set", () =>
+	{
+		const mover = player();
+		mover.params = { ...mover.params, maxHopSpeed: 420 / UNITS_PER_METER, hopSoftCap: 0, hopHardCap: 0 };
+		run(mover, input({ forward: 1 }), 35);
+		strafeJump(mover, 400, () => expect(ups(mover)).toBeLessThanOrEqual(420.5));
+	});
+
+	it("lets the default build speed by strafe-jumping, but never past the 2x hard cap", () =>
+	{
+		const mover = player();
+		run(mover, input({ forward: 1 }), 35);
+		const best = strafeJump(mover, 600, () => expect(ups(mover)).toBeLessThanOrEqual(640 + 35));
+		expect(best).toBeGreaterThan(450);
+	});
+
+	it("gets up to speed holding forward + jump from a standstill (JumpAccel)", () =>
+	{
+		const mover = player();
+		run(mover, input({ forward: 1, jump: true }), 70);
+		expect(ups(mover)).toBeGreaterThan(250);
+
+		// Same autojump, but without takeoff acceleration: stuck hopping at QuakeWorld's 30-unit air cap.
+		const stuck = player();
+		stuck.params = { ...stuck.params, jumpAccel: false };
+		run(stuck, input({ forward: 1, jump: true }), 70);
+		expect(ups(stuck)).toBeLessThan(60);
+	});
+
+	it("cuts speed past the soft cap on each jump", () =>
+	{
+		const mover = player();
+		mover.velocity.x = 600 / UNITS_PER_METER;
+		mover.tick(input({ jump: true }), [floor]);
+		// 448 + (600 - 448) * 0.65 = 546.8
+		expect(ups(mover)).toBeCloseTo(546.8, 0);
+	});
+
+	it("buffers a QuakeWorld jump pressed in the air, and doesn't pogo while jump stays held", () =>
+	{
+		const mover = player("SS_PlayerQW");
+		mover.tick(input({ jump: true }), [floor]);
+		expect(mover.onGround).toBe(false);
+		// Keep holding: land, and stay landed.
+		run(mover, input({ jump: true }), 40);
+		expect(mover.onGround).toBe(true);
+		run(mover, input({ jump: true }), 5);
+		expect(mover.onGround).toBe(true);
+
+		// Jump, release in the air, press again before landing and hold: jumps on the landing tic.
+		run(mover, input({}), 1);
+		mover.tick(input({ jump: true }), [floor]);
+		run(mover, input({}), 5);
+		// Landing is detected at the end of a tic (like QuakeWorld's PM_CategorizePosition); the
+		// buffered jump must fire on the very next tic, before friction gets a chance to run.
+		let landedOn = -1, jumpedOn = -1;
+		for (let i = 0; i < 40 && jumpedOn < 0; i++)
+		{
+			const wasOnGround = mover.onGround;
+			mover.tick(input({ jump: true }), [floor]);
+			if (!wasOnGround && mover.onGround)
+				landedOn = i;
+			if (wasOnGround && mover.velocity.y > 0)
+				jumpedOn = i;
+		}
+		expect(landedOn).toBeGreaterThan(0);
+		expect(jumpedOn).toBe(landedOn + 1);
+	});
+
+	it("lets plain QuakeWorld strafe-jumping build speed past 320", () =>
+	{
+		const mover = player("SS_PlayerQW");
+		run(mover, input({ forward: 1 }), 35);
+		expect(strafeJump(mover, 300)).toBeGreaterThan(400);
+	});
+});
+
+describe("Doom movement", () =>
+{
+	it("steers in the air with sv_aircontrol 0.25, and air friction keeps it from running away", () =>
+	{
+		const mover = player("SS_PlayerDoom");
+		mover.tick(input({ jump: true }), [floor]);
+		run(mover, input({ side: 1 }), 12);
+		const sideways = ups(mover);
+		expect(sideways).toBeGreaterThan(100);
+		expect(sideways).toBeLessThan(600);
+	});
+
+	it("covers about 16.7 units per tic at full run (583 per second)", () =>
+	{
+		const mover = player("SS_PlayerDoom");
+		run(mover, input({ forward: 1 }), 140);
+		const before = mover.position.z;
+		run(mover, input({ forward: 1 }), 35);
+		const perSecond = (before - mover.position.z) * UNITS_PER_METER;
+		expect(perSecond).toBeGreaterThan(570);
+		expect(perSecond).toBeLessThan(590);
+	});
+});
+
+describe("collision", () =>
+{
+	it("stops at a wall and slides along it", () =>
+	{
+		const wall = box(0, -3, 200, 3, 1);
+		const mover = player("SS_Player", [floor, wall]);
+		run(mover, input({ forward: 1, side: 1 }), 70, [floor, wall]);
+		expect(mover.position.z).toBeGreaterThan(wall.max.z);
+		expect(mover.position.x).toBeGreaterThan(2);
+	});
+
+	it("walks up a step under 18 units but not a 1 m block", () =>
+	{
+		const step = box(0, -12, 4, 0.25, 20);
+		const mover = player("SS_Player", [floor, step]);
+		run(mover, input({ forward: 1 }), 20, [floor, step]);
+		expect(mover.position.y).toBeCloseTo(0.25, 2);
+
+		const block = box(0, -12, 4, 1, 20);
+		const blocked = player("SS_Player", [floor, block]);
+		run(blocked, input({ forward: 1 }), 35, [floor, block]);
+		expect(blocked.position.y).toBeCloseTo(0, 2);
+		expect(blocked.position.z).toBeGreaterThan(block.max.z);
+	});
+
+	it("HybridMove hops up a step mid-air and keeps its speed; plain QuakeWorld stops at the step", () =>
+	{
+		// A 0.4 m step whose face is at z = -3. Jumping ~6.5 m out at full speed means reaching it
+		// on the way down, with feet below its top: the case QuakeWorld can't step.
+		const step = box(0, -13, 4, 0.4, 20);
+		const world = [floor, step];
+		const results: Record<string, { lowest: number; y: number }> = {};
+		for (const name of ["SS_Player", "SS_PlayerQW"])
+		{
+			const mover = player(name, world);
+			mover.position.z = 20;
+			while (mover.position.z > 3.95)
+				mover.tick(input({ forward: 1 }), world);
+			mover.tick(input({ forward: 1, jump: true }), world);
+			let lowest = Infinity;
+			for (let i = 0; i < 25; i++)
+			{
+				mover.tick(input({ forward: 1 }), world);
+				lowest = Math.min(lowest, ups(mover));
+			}
+			results[name] = { lowest, y: mover.position.y };
+		}
+		expect(results.SS_Player!.y).toBeCloseTo(0.4, 2);
+		expect(results.SS_Player!.lowest).toBeGreaterThan(250);
+		expect(results.SS_PlayerQW!.lowest).toBeLessThan(50);
+	});
+
+	it("can jump onto a 1.2 m platform", () =>
+	{
+		// Edge 4 m ahead: a few tics of run-up, then jump while still running.
+		const platform = box(0, -14, 4, 1.2, 20);
+		const world = [floor, platform];
+		const mover = player("SS_Player", world);
+		run(mover, input({ forward: 1 }), 5, world);
+		run(mover, input({ forward: 1, jump: true }), 1, world);
+		run(mover, input({ forward: 1 }), 40, world);
+		expect(mover.position.y).toBeCloseTo(1.2, 2);
+		expect(mover.onGround).toBe(true);
+	});
+});

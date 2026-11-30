@@ -3,6 +3,7 @@
 
 #include "decorate/base.txt"
 #include "decorate/ammo.txt"
+#include "decorate/player.txt"
 #include "decorate/weapons/1911.txt"
 #include "decorate/weapons/awm.txt"
 #include "decorate/weapons/doubleshotgun.txt"

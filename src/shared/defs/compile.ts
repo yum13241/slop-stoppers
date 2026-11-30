@@ -26,7 +26,7 @@ export interface CompiledState
 export interface ClassInfo
 {
 	name: string;
-	/** The built-in root this class descends from: Actor, Weapon, Ammo, Armor, Health, Powerup or Inventory. */
+	/** The built-in root this class descends from: Actor, Weapon, Ammo, Armor, Health, Powerup, Inventory or PlayerPawn. */
 	root: string;
 	parent: ClassInfo | null;
 	replaces: string | null;
@@ -70,6 +70,7 @@ Actor Ammo : Inventory {}
 Actor Armor : Inventory {}
 Actor Health : Inventory {}
 Actor Powerup : Inventory {}
+Actor PlayerPawn : Actor {}
 `;
 
 const KIND_PARENTS: Record<string, string> = {
@@ -82,7 +83,7 @@ const KIND_PARENTS: Record<string, string> = {
 	inventory: "Inventory",
 };
 
-const ROOTS = new Set(["actor", "inventory", "weapon", "ammo", "armor", "health", "powerup"]);
+const ROOTS = new Set(["actor", "inventory", "weapon", "ammo", "armor", "health", "powerup", "playerpawn"]);
 
 /** Reads a file by its path relative to the game folder; used for #include. */
 export type FileReader = (path: string) => Promise<string>;
