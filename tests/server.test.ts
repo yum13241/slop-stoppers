@@ -48,7 +48,7 @@ class Client
 	/** Sends one input and runs the server tic that uses it. */
 	tic(extra: Partial<NetInput> = {}): Snap
 	{
-		this.server.receive(this.id, { t: "input", inputs: [input(this.seq++, extra)] });
+		this.server.receive(this.id, { t: "input", inputs: [input(this.seq++, { viewTick: this.server.tick, ...extra })] });
 		this.server.step();
 		return snap(this.server, this.id);
 	}
@@ -147,7 +147,7 @@ describe("game server", () =>
 			expect(step).toBeCloseTo(steps[0]!, 6);
 	});
 
-	it("traces shots against where the shooter saw the target, up to 0.6 s back", () =>
+	it("traces shots against where the shooter saw the target", () =>
 	{
 		const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
 		const shooter = new Client(server, shooterId!).ready();
@@ -168,19 +168,17 @@ describe("game server", () =>
 		expect(shooter.tic({ fire: true, viewTick: server.tick }).events.filter((e) => e.e === "hit")).toHaveLength(0);
 	});
 
-	it("doesn't rewind shots that a lag switch held back, but does for steady high ping", () =>
+	it("rewinds steady high ping, but not lag switches, backtracking, or more than 0.34 s", () =>
 	{
-		// Each case: the target stood in front of the shooter, then moved away, and the shot aimed
-		// where the shooter's screen showed it reaches the server about 15 tics later: fired late
-		// on a steady connection, fired at once but seen 15 tics late (high ping), or fired at once
-		// and held back 15 tics (a lag switch).
-		const shoot = (how: "steady" | "lagSwitch" | "highPing") =>
+		// The target stands in front of the shooter, then moves away. Each shot is aimed where the
+		// shooter's screen showed it and claims that view, but they get there differently.
+		const shoot = (how: "highPing" | "lagSwitch" | "backtrack" | "tooOld") =>
 		{
 			const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
 			const shooter = new Client(server, shooterId!);
-			// High ping: every input arrives (and is drawn) 15 tics old, consistently.
-			const lag = how === "highPing" ? 15 : 0;
-			const send = (extra: Partial<NetInput> = {}) => server.receive(shooterId!, { t: "input", inputs: [input(shooter.seq++, { viewTick: server.tick - lag, ...extra })] });
+			// How old this client's view always is: 8 tics (230 ms) of honest ping, or 16, past the cap.
+			const viewAge = how === "highPing" ? 8 : how === "tooOld" ? 16 : 0;
+			const send = (extra: Partial<NetInput> = {}) => server.receive(shooterId!, { t: "input", inputs: [input(shooter.seq++, { viewTick: server.tick - viewAge, ...extra })] });
 			for (let i = 0; i < 40; i++)
 			{
 				send();
@@ -191,19 +189,20 @@ describe("game server", () =>
 			place(server, targetId!, 5, 0);
 			if (how === "lagSwitch")
 			{
-				// Nothing gets through for 15 tics, then everything at once, the shot last.
-				const held: NetInput[] = [];
-				for (let i = 0; i < 15; i++)
+				// Fired the moment it saw the target, but nothing gets through for 8 tics.
+				const held: NetInput[] = [input(shooter.seq++, { fire: true, viewTick: sawItAt })];
+				for (let i = 0; i < 8; i++)
 				{
 					held.push(input(shooter.seq++, { viewTick: server.tick }));
 					server.step();
 				}
-				held.push(input(shooter.seq++, { fire: true, viewTick: sawItAt }));
 				server.receive(shooterId!, { t: "input", inputs: held });
 			}
 			else
 			{
-				while (server.tick < sawItAt + 15)
+				// High ping sees the target viewAge tics late and fires then. A backtracking cheat on a
+				// fast connection waits 8 tics, then claims it saw the target where it used to be.
+				while (server.tick < sawItAt + (how === "backtrack" ? 8 : viewAge))
 				{
 					send();
 					server.step();
@@ -218,7 +217,7 @@ describe("game server", () =>
 			}
 			return events.filter((e) => e.e === "hit").length;
 		};
-		expect([shoot("steady"), shoot("highPing"), shoot("lagSwitch")]).toEqual([1, 1, 0]);
+		expect([shoot("highPing"), shoot("lagSwitch"), shoot("backtrack"), shoot("tooOld")]).toEqual([1, 0, 0, 0]);
 	});
 
 	it("flags a player whose inputs have stopped coming as lagging", () =>

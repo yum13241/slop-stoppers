@@ -18,6 +18,11 @@
 // normally arrive, and anything later than normal jitter gets no extra rewind: those shots are
 // checked against where everyone was much nearer to now. High ping isn't affected; it's late
 // all the time, not suddenly.
+//
+// Backtracking: the tic an input says it was looking at is the client's word, and a cheat could
+// claim an older one on its shots, to hit where people were before they reached cover. So a shot
+// gets no more rewind than that player's inputs usually claim (plus some jitter), and nobody gets
+// more than MAX_REWIND, which bounds what even a client that always claims old tics can do.
 import { ClassInfo } from "../defs/compile";
 import { ClientMessage, GameEvent, NetInput, PlayerSnapshot, RoomRules, ServerMessage, SNAPSHOT_INTERVAL } from "../net/protocol";
 import { damageScale, WeaponEvent } from "../sim/weapons";
@@ -43,12 +48,18 @@ const MAX_CUSHION = 6;
 const TIMING_WINDOW = 70;
 /** How much later than usual an input can run before its shots stop getting the extra rewind. */
 const LATE_GRACE = 4;
+/** How much further back than usual an input may say it was looking before it's not believed. */
+const VIEW_GRACE = 4;
 /** Without an input for this long, a player shows as lagging. */
 const LAGGING_TICS = 10;
 /** More than this many waiting (a second's worth), and the oldest are thrown away. */
 const MAX_QUEUE = 35;
-/** How far back a shot may rewind everyone else, in tics (0.6 s): past that, high ping pays. */
-const MAX_REWIND = 21;
+/**
+ * How far back a shot may rewind everyone else, in tics (about 0.34 s): enough for pings up to
+ * about 250 ms (the view delay adds the snapshot's trip, the interpolation, and the input's trip
+ * and wait), and past that, high ping pays.
+ */
+const MAX_REWIND = 12;
 /**
  * Dead players respawn when they press fire or jump, as in Doom's deathmatch, but not for the
  * first second (GZDoom's rule), so the shot you were firing as you died doesn't respawn you.
@@ -84,6 +95,8 @@ interface ServerPlayer
 	arrivals: number[];
 	/** Run tic minus seq for recent inputs: the usual delay, to spot inputs held back. */
 	runs: number[];
+	/** Run tic minus the tic each recent input said it was looking at: how old its view usually is. */
+	views: number[];
 	lastArrival: number;
 	budget: number;
 	outbox: GameEvent[];
@@ -231,7 +244,7 @@ export class GameServer
 		const id = this.nextId++;
 		const player: ServerPlayer = {
 			id, name, sim: new PlayerSim(this.classes, this.rules, id), health: MAX_HEALTH, frags: 0, deaths: 0, life: 0, dummy,
-			respawnAt: 0, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], runs: [], lastArrival: 0, budget: INPUT_BUDGET, outbox: [], home: null,
+			respawnAt: 0, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], runs: [], views: [], lastArrival: 0, budget: INPUT_BUDGET, outbox: [], home: null,
 		};
 		this.players.set(id, player);
 		return player;
@@ -271,7 +284,15 @@ export class GameServer
 		const delay = this.tick - input.seq;
 		const late = player.runs.length > 0 ? delay - Math.min(...player.runs) : 0;
 		remember(player.runs, delay);
-		const viewTick = input.viewTick + Math.max(0, late - LATE_GRACE);
+		let viewTick = input.viewTick + Math.max(0, late - LATE_GRACE);
+		// Older than this player's view usually is: not believed (backtracking), so no extra rewind.
+		const age = this.tick - input.viewTick;
+		if (Number.isFinite(age))
+		{
+			if (player.views.length > 0)
+				viewTick = Math.max(viewTick, this.tick - (median(player.views) + VIEW_GRACE));
+			remember(player.views, age);
+		}
 		const clean = sanitizeInput(input);
 		const pressed = (clean.fire && !player.held.fire) || (clean.jump && !player.held.jump);
 		player.held = { fire: clean.fire, jump: clean.jump };
@@ -410,4 +431,10 @@ function cushion(player: { arrivals: number[] }): number
 	const sorted = [...player.arrivals].sort((a, b) => a - b);
 	const spread = sorted[Math.floor(sorted.length * 0.75)]! - sorted[0]!;
 	return Math.min(MAX_CUSHION, Math.max(MIN_CUSHION, Math.ceil(spread) + 1));
+}
+
+function median(list: number[]): number
+{
+	const sorted = [...list].sort((a, b) => a - b);
+	return sorted[Math.floor(sorted.length / 2)]!;
 }

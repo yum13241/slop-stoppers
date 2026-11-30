@@ -133,8 +133,8 @@ same class in the page, so playing offline tests the netcode too.
   counts these corrections. Normally it stays at 0.
 - Everyone else is drawn slightly in the past, between snapshots: one tic plus however much the
   snapshots' arrival jitters, so about 30-50 ms on a steady connection (the HUD shows it). Each
-  input says which tic you were looking at, and the server rewinds everyone to it (up to 0.6 s)
-  when it checks that tic's shots, so you hit what you aimed at on your screen. The HUD's "hits"
+  input says which tic you were looking at, and the server rewinds everyone to it (up to about
+  0.34 s, enough for pings up to about 250 ms) when it checks that tic's shots, so you hit what you aimed at on your screen. The HUD's "hits"
   shows server-confirmed hits against the ones your screen showed; they should match.
 - Lag switches (cutting your connection, then letting it all through at once) don't pay. You
   can't catch up faster than real time, while cut off you stand still where everyone can shoot
@@ -142,6 +142,9 @@ same class in the page, so playing offline tests the netcode too.
   anything more than about 0.1 s later than usual gets no extra rewind, so those shots miss.
   Steady high ping keeps its full rewind. Players whose inputs have stopped show as lagging on
   the scoreboard.
+- Backtracking (a cheat claiming it was looking at an older tic, to hit where someone was before
+  they reached cover) doesn't pay either: a shot gets no more rewind than that player's inputs
+  usually claim, plus some jitter, and never more than the cap above.
 - Wall impacts from your own shots show at once; blood and damage numbers wait for the server.
 - Dying works like Doom's deathmatch: your view sinks to the floor and turns toward whoever killed
   you (the mouse does nothing while you're dead), and you respawn by pressing fire or jump, after a
