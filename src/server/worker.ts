@@ -1,15 +1,22 @@
 // Static files are served by Workers Static Assets; this only handles /room/<code>.
-// Rooms are private: whoever has the code can join. Netcode comes in milestone 2; for now a room
-// just relays messages between its sockets, which is enough to test the plumbing end to end.
+// Rooms are private: whoever has the code can join. A room is one Durable Object running one
+// GameServer (src/shared/game/server.ts) at 35 tics a second while anyone is connected.
 import { DurableObject } from "cloudflare:workers";
+import { compileClasses, loadDecorate } from "../shared/defs/compile";
+import { rangeArena } from "../shared/game/arena";
+import { GameServer } from "../shared/game/server";
+import { ClientMessage, RoomRules, ServerMessage } from "../shared/net/protocol";
+import { KNOWN_WEAPON_ACTIONS, TICRATE, WEAPON_CONSTANTS } from "../shared/sim/weapons";
 
 interface Env
 {
 	ROOMS: DurableObjectNamespace<Room>;
+	ASSETS: Fetcher;
 }
 
 // Most players are in the Western Hemisphere; eastern North America is the fairest middle.
 const ROOM_LOCATION: DurableObjectLocationHint = "enam";
+const TIC_MS = 1000 / TICRATE;
 
 export default {
 	async fetch(request, env): Promise<Response>
@@ -27,25 +34,142 @@ export default {
 
 export class Room extends DurableObject<Env>
 {
+	private game: Promise<GameServer> | null = null;
+	private timer: ReturnType<typeof setInterval> | null = null;
+	private nextTic = 0;
+
 	override async fetch(_request: Request): Promise<Response>
 	{
 		const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
-		// Hibernation API: an idle room costs nothing while nobody is sending.
+		// Hibernation API, but a running game never hibernates: its timer keeps the object awake.
+		// Once everyone has left, the timer stops and an empty room costs nothing.
 		this.ctx.acceptWebSocket(server);
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	override webSocketMessage(sender: WebSocket, message: string | ArrayBuffer): void
+	override async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void>
 	{
-		for (const socket of this.ctx.getWebSockets())
+		let message: ClientMessage;
+		try
 		{
-			if (socket !== sender)
-				socket.send(message);
+			message = JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data));
+		}
+		catch
+		{
+			return;
+		}
+
+		const id = (socket.deserializeAttachment() as { id?: number } | null)?.id;
+		if (message.t === "hello")
+		{
+			if (id !== undefined)
+				return;
+			// Whoever opens the room picks its rules.
+			const game = await (this.game ??= this.createGame(message.rules));
+			const joined = game.join(String(message.name ?? ""));
+			socket.serializeAttachment({ id: joined.id });
+			send(socket, joined.welcome);
+			this.startTicking();
+			return;
+		}
+		// A message from before the object was evicted: the game it belonged to is gone.
+		if (id === undefined || !this.game)
+		{
+			send(socket, { t: "error", message: "The room restarted. Reload to rejoin." });
+			socket.close(4000, "room restarted");
+			return;
+		}
+		for (const reply of (await this.game).receive(id, message))
+			send(socket, reply);
+	}
+
+	override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void>
+	{
+		await this.disconnect(socket);
+		socket.close(code, reason);
+	}
+
+	override async webSocketError(socket: WebSocket): Promise<void>
+	{
+		await this.disconnect(socket);
+	}
+
+	private async disconnect(socket: WebSocket): Promise<void>
+	{
+		const id = (socket.deserializeAttachment() as { id?: number } | null)?.id;
+		if (id === undefined || !this.game)
+			return;
+		const game = await this.game;
+		game.leave(id);
+		if (game.playerCount === 0)
+		{
+			// Nobody left: stop, and let the next visitor start fresh (with fresh weapon files).
+			if (this.timer !== null)
+				clearInterval(this.timer);
+			this.timer = null;
+			this.game = null;
 		}
 	}
 
-	override webSocketClose(socket: WebSocket, code: number, reason: string): void
+	private async createGame(rules: RoomRules): Promise<GameServer>
 	{
-		socket.close(code, reason);
+		// The same files the clients load, from this deployment's static assets.
+		const read = async (path: string) =>
+		{
+			const response = await this.env.ASSETS.fetch(`https://assets.invalid/game/${path}`);
+			if (!response.ok)
+				throw new Error(`can't load ${path} (${response.status})`);
+			return response.text();
+		};
+		const defs = await loadDecorate("decorate.txt", read);
+		const { classes } = compileClasses(defs, { knownActions: KNOWN_WEAPON_ACTIONS, constants: WEAPON_CONSTANTS });
+		return new GameServer(classes, rangeArena(), { selectEmpty: rules?.selectEmpty === true, autoSwitch: rules?.autoSwitch === true, dummies: rules?.dummies === true });
+	}
+
+	private startTicking(): void
+	{
+		if (this.timer !== null)
+			return;
+		this.nextTic = Date.now();
+		// Checked twice per tic; each check runs however many tics are due, so the game keeps 35 Hz
+		// on average even when a timer fires late.
+		this.timer = setInterval(() => void this.run(), TIC_MS / 2);
+	}
+
+	private async run(): Promise<void>
+	{
+		if (!this.game)
+			return;
+		const game = await this.game;
+		const now = Date.now();
+		// Asleep for a long while (a stall): skip ahead instead of running a burst of tics.
+		if (now - this.nextTic > 250)
+			this.nextTic = now;
+		while (now >= this.nextTic)
+		{
+			this.nextTic += TIC_MS;
+			game.step();
+			if (!game.snapshotDue)
+				continue;
+			for (const socket of this.ctx.getWebSockets())
+			{
+				const id = (socket.deserializeAttachment() as { id?: number } | null)?.id;
+				const snapshot = id === undefined ? null : game.snapshotFor(id);
+				if (snapshot)
+					send(socket, snapshot);
+			}
+		}
+	}
+}
+
+function send(socket: WebSocket, message: ServerMessage): void
+{
+	try
+	{
+		socket.send(JSON.stringify(message));
+	}
+	catch
+	{
+		// Closing; webSocketClose cleans up.
 	}
 }

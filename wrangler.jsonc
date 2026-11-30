@@ -5,6 +5,8 @@
 	"compatibility_date": "2026-11-01",
 	"assets": {
 		"directory": "./dist",
+		// The room reads the weapon files (public/game) through this, the same ones clients load.
+		"binding": "ASSETS",
 		"not_found_handling": "single-page-application",
 		// Only room traffic needs the Worker; everything else is plain static files.
 		"run_worker_first": ["/room/*"]
