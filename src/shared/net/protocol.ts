@@ -1,0 +1,110 @@
+// Messages between the client and a room, sent as JSON. The client sends its input for every tic;
+// the server simulates each one as it arrives (like QuakeWorld), so a client's prediction runs
+// exactly the same steps, and sends back snapshots of everyone.
+import { MoverState } from "../sim/movement";
+import { WeaponState } from "../sim/weapons";
+
+/** One tic of a player's controls. */
+export interface NetInput
+{
+	/** Counts up by one per tic from 0; the server acks the last one it applied. */
+	seq: number;
+	forward: number;
+	side: number;
+	jump: boolean;
+	/** Radians, three.js convention: yaw 0 looks down -Z and positive turns left; positive pitch looks up. */
+	yaw: number;
+	pitch: number;
+	fire: boolean;
+	alt: boolean;
+	zoom: boolean;
+	reload: boolean;
+	/** A weapon class to switch to this tic. */
+	select?: string;
+	/** Index into the player classes: which movement style. */
+	moveClass: number;
+	/**
+	 * The server tic the client was drawing everyone else at (fractional, since it interpolates).
+	 * The server rewinds them to it when this tic's shots are traced, so what you hit on your
+	 * screen is what you hit.
+	 */
+	viewTick: number;
+}
+
+/** The part of a player the client predicts: compared with its own guess, and loaded on a mismatch. */
+export interface PredictedState
+{
+	alive: boolean;
+	moveClass: number;
+	mover: MoverState;
+	weapon: WeaponState;
+}
+
+export interface RoomRules
+{
+	selectEmpty: boolean;
+	autoSwitch: boolean;
+	/** The practice dummies standing in the range. */
+	dummies: boolean;
+}
+
+export type ClientMessage =
+	/** rules only count for whoever creates the room. */
+	| { t: "hello"; name: string; rules: RoomRules }
+	| { t: "input"; inputs: NetInput[] }
+	| { t: "ping"; time: number };
+
+export interface PlayerSnapshot
+{
+	id: number;
+	name: string;
+	/** Feet, meters. Rounded to millimeters: only drawn, never simulated. */
+	x: number;
+	y: number;
+	z: number;
+	yaw: number;
+	pitch: number;
+	health: number;
+	alive: boolean;
+	weapon: string | null;
+	frags: number;
+	deaths: number;
+	/** Counts respawns, so the client knows not to slide a player from where they died. */
+	life: number;
+	dummy: boolean;
+	/** Meters per second, horizontal: picks the walk or idle animation. */
+	speed: number;
+}
+
+export type GameEvent =
+	/** A weapon sound, from another player (yours you already heard). */
+	| { e: "sound"; p: number; name: string; channel: number; flags: number; volume: number; attenuation: number; pitch: number }
+	/** Where another player's bullets hit the world: x, y, z per bullet, plus the shot's origin. */
+	| { e: "impacts"; p: number; from: [number, number, number]; points: number[]; damage: number }
+	/** Bullets hitting a player: everyone sees blood; the shooter also gets a damage number. */
+	| { e: "hit"; p: number; victim: number; at: [number, number, number]; from: [number, number, number]; damage: number }
+	| { e: "kill"; killer: number; victim: number; weapon: string | null }
+	| { e: "join"; p: number; name: string }
+	| { e: "leave"; p: number; name: string };
+
+export type ServerMessage =
+	| { t: "welcome"; id: number; tick: number; rules: RoomRules; seed: number }
+	| {
+		t: "snap";
+		tick: number;
+		/** The last input of yours the server has applied (or dropped). */
+		ack: number;
+		/**
+		 * Your state right now, for checking your prediction. spawnYaw is where your last spawn spot
+		 * faced: inputs already on their way when you respawned still carry your old aim, so the
+		 * yaw in players can't be trusted for that.
+		 */
+		you: PredictedState & { health: number; spawnYaw: number };
+		players: PlayerSnapshot[];
+		events: GameEvent[];
+	}
+	| { t: "pong"; time: number }
+	| { t: "error"; message: string };
+
+/** Tics between snapshots: 35 / 2 = 17.5 a second. */
+export const SNAPSHOT_INTERVAL = 2;
