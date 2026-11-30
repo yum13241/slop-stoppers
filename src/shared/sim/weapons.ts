@@ -1,7 +1,7 @@
 // The first-person weapon state machine, shared by client prediction and the server.
 // It follows GZDoom's psprite rules closely (A_WeaponReady sets what's allowed, the next tic
 // acts on it; A_Raise/A_Lower move the weapon between WEAPONBOTTOM and WEAPONTOP), plus our
-// additions: a switch window that stays open until Ready, chambering, and zoom spread.
+// additions: a switch window that stays open until Ready, RRWM-style clips and reloading, and zoom spread.
 import { ClassInfo, CompiledState, STOP, findState, isDescendant } from "../defs/compile";
 import { Value, evaluate } from "../defs/expr";
 import { SimRandom } from "./random";
@@ -47,7 +47,20 @@ export const WEAPON_CONSTANTS: ReadonlyMap<string, Value> = new Map<string, Valu
 	["CHAN_VOICE", 2],
 	["CHAN_ITEM", 3],
 	["CHAN_BODY", 4],
+	// Weapon.ReloadMode, RRWM's EReloadMode.
+	["RM_FULLAUTO", 0],
+	["RM_SEMIAUTO", 1],
+	["RM_MANUAL", 2],
 ]);
+
+/** Reloads by itself after sitting in Ready unable to fire for AUTO_RELOAD_DELAY tics (and as RM_SEMIAUTO). */
+export const RM_FULLAUTO = 0;
+/** Reloads when you press fire on a clip that can't fire (RRWM's default). */
+export const RM_SEMIAUTO = 1;
+/** Only reloads when you press reload. */
+export const RM_MANUAL = 2;
+/** RRWM's AUTORELOAD_DELAY. */
+const AUTO_RELOAD_DELAY = 10;
 
 const WRF = {
 	NOBOB: 1,
@@ -63,6 +76,7 @@ export interface WeaponInput
 	fire: boolean;
 	altFire: boolean;
 	zoom: boolean;
+	reload?: boolean;
 }
 
 export type WeaponEvent =
@@ -76,19 +90,31 @@ export type WeaponEvent =
 /** refire only matters for "the first shot is exact"; it stops here instead of growing forever. */
 const MAX_REFIRE = 255;
 
+/**
+ * RRWM's reload sequence, for loading one round at a time: pressing reload again stops it, and
+ * firing (when there's enough loaded) breaks out of it into FireReload.
+ */
+export type ReloadSequence = "none" | "inProgress" | "interruptible" | "interrupted" | "finished";
+
 /** A weapon in someone's inventory, with the state that has to survive being holstered. */
 export class HeldWeapon
 {
-	/** Rounds sitting in the gun: barrels loaded, a round in the chamber. Up to Weapon.Chambers. */
-	loaded: number;
-	readonly chambers: number;
+	/** Rounds in the gun (RRWM's clip). It survives being holstered, so switching can't skip a reload. */
+	clip: number;
+	/** Weapon.ClipCapacity. 0 means no clip: the weapon fires straight from the ammo pool, like Doom's. */
+	readonly clipCapacity: number;
+	/** Weapon.ReloadMode: RM_FULLAUTO, RM_SEMIAUTO (the default, as in RRWM) or RM_MANUAL. */
+	readonly reloadMode: number;
 	/** Only weapons that fire single bullets (A_FireBullets with count 1) use the refire count. */
 	readonly tracksRefire: boolean;
+	autoReloadTimer = 0;
+	sequence: ReloadSequence = "none";
 
 	constructor(readonly info: ClassInfo)
 	{
-		this.chambers = Math.max(1, Number(info.properties.get("weapon.chambers")?.[0] ?? 1));
-		this.loaded = this.chambers;
+		this.clipCapacity = Math.max(0, Number(info.properties.get("weapon.clipcapacity")?.[0] ?? 0));
+		this.clip = this.clipCapacity;
+		this.reloadMode = Number(info.properties.get("weapon.reloadmode")?.[0] ?? RM_SEMIAUTO);
 		this.tracksRefire = info.states.some((state) => state.actions.some((action) =>
 		{
 			if (action.name.toLowerCase() !== "a_firebullets")
@@ -96,12 +122,6 @@ export class HeldWeapon
 			const count = action.args[2];
 			return !count || (count.kind === "number" && count.value === 1);
 		}));
-	}
-
-	/** Fired and not yet cycled or reloaded; survives being holstered, so switching can't skip it. */
-	get unchambered(): boolean
-	{
-		return this.loaded <= 0;
 	}
 }
 
@@ -159,6 +179,8 @@ export class WeaponUser
 	private readyFlags: number | null = null;
 	private switchWindow = false;
 	private firingAlt = false;
+	/** Whether the last attack fired or dry-fired: picks DryFireCooldown, and gates A_DryReFire. */
+	private lastAttack: "fire" | "dry" | null = null;
 	private input: WeaponInput = { fire: false, altFire: false, zoom: false };
 	private previousInput: WeaponInput = { fire: false, altFire: false, zoom: false };
 	private stateSerial = 0;
@@ -199,6 +221,7 @@ export class WeaponUser
 		{
 			this.ready = held;
 			this.psprite.y = WEAPON_BOTTOM;
+			this.raising(held);
 			this.setLabel("Select");
 			return;
 		}
@@ -211,6 +234,7 @@ export class WeaponUser
 		this.input = input;
 		this.tics++;
 		this.bob = false;
+		this.trackReloadSequence();
 		this.checkReady();
 		this.advance();
 	}
@@ -237,20 +261,17 @@ export class WeaponUser
 		if (flags === null)
 			return;
 
-		if (this.input.fire && !(flags & WRF.NOPRIMARY) && this.hasAmmo(false))
+		// Like RRWM's A_ReloadableWeaponReady: a weapon with a clip takes reload requests (the
+		// button, or RM_FULLAUTO's timer) wherever it allows firing, except mid-sequence.
+		if (this.ready.clipCapacity > 0 && this.ready.sequence === "none" && this.wantsReload())
 		{
-			this.firingAlt = false;
-			this.switchWindow = false;
-			this.setLabel("Fire");
+			this.startReload();
 			return;
 		}
-		if (this.input.altFire && !(flags & WRF.NOSECONDARY) && findState(this.ready.info, "AltFire") !== undefined && this.hasAmmo(true))
-		{
-			this.firingAlt = true;
-			this.switchWindow = false;
-			this.setLabel("AltFire");
+		if (this.input.fire && !(flags & WRF.NOPRIMARY) && this.attack(false))
 			return;
-		}
+		if (this.input.altFire && !(flags & WRF.NOSECONDARY) && findState(this.ready.info, "AltFire") !== undefined && this.attack(true))
+			return;
 		// Right-click falls through to Zoom on weapons without an AltFire.
 		const zoomPressed = (this.input.zoom && !this.previousInput.zoom)
 			|| (this.input.altFire && !this.previousInput.altFire && findState(this.ready.info, "AltFire") === undefined);
@@ -269,23 +290,234 @@ export class WeaponUser
 			this.setState(sprite.state.next);
 	}
 
-	hasAmmo(alt: boolean): boolean
+	// Ammo. GZDoom's rules: AltFire uses Weapon.AmmoType2/AmmoUse2, and no ammo type means free.
+	// RRWM's on top: with a clip, Fire shoots from the clip, and so does AltFire if AmmoType2 is the
+	// same type. The ammo pool is then the reserve that reloads fill the clip from.
+
+	private ammoKey(alt: boolean): string | null
 	{
 		const type = this.property(alt ? "weapon.ammotype2" : "weapon.ammotype");
-		if (type === undefined || type === "")
-			return true;
-		const use = Number(this.property(alt ? "weapon.ammouse2" : "weapon.ammouse") ?? 1);
-		return (this.ammo.get(String(type).toLowerCase()) ?? 0) >= use;
+		return type === undefined || type === "" ? null : String(type).toLowerCase();
+	}
+
+	private ammoUse(alt: boolean): number
+	{
+		return Number(this.property(alt ? "weapon.ammouse2" : "weapon.ammouse") ?? 1);
+	}
+
+	private usesClip(alt: boolean): boolean
+	{
+		if (!this.ready || this.ready.clipCapacity <= 0)
+			return false;
+		return !alt || (this.ammoKey(true) !== null && this.ammoKey(true) === this.ammoKey(false));
+	}
+
+	/** Enough in the ammo pool for one shot of this fire mode, ignoring any clip. */
+	hasAmmo(alt: boolean): boolean
+	{
+		const key = this.ammoKey(alt);
+		return key === null || (this.ammo.get(key) ?? 0) >= this.ammoUse(alt);
+	}
+
+	/** Enough for one shot right now: in the clip if this fire mode uses it, else in the pool. */
+	canFire(alt: boolean): boolean
+	{
+		return this.usesClip(alt) ? this.ready!.clip >= this.ammoUse(alt) : this.hasAmmo(alt);
 	}
 
 	useAmmo(alt = this.firingAlt): void
 	{
-		const type = this.property(alt ? "weapon.ammotype2" : "weapon.ammotype");
-		if (type === undefined || type === "")
+		if (this.usesClip(alt))
+		{
+			// Like RRWM's WeaponClip.DepleteAmmo: all or nothing.
+			const use = this.ammoUse(alt);
+			if (this.ready!.clip >= use)
+				this.ready!.clip -= use;
 			return;
-		const key = String(type).toLowerCase();
-		const use = Number(this.property(alt ? "weapon.ammouse2" : "weapon.ammouse") ?? 1);
-		this.ammo.set(key, Math.max(0, (this.ammo.get(key) ?? 0) - use));
+		}
+		const key = this.ammoKey(alt);
+		if (key !== null)
+			this.ammo.set(key, Math.max(0, (this.ammo.get(key) ?? 0) - this.ammoUse(alt)));
+	}
+
+	/** Rounds left to reload the ready weapon's clip from; Infinity for weapons without an ammo type. */
+	reserve(): number
+	{
+		const key = this.ammoKey(false);
+		return key === null ? Infinity : this.ammo.get(key) ?? 0;
+	}
+
+	/**
+	 * RRWM's CanReload: the clip has room and there's something to put in it. Unlike RRWM, one
+	 * round is enough even when a shot takes more (AmmoUse 2 on a double-barrel), so a gun can
+	 * hold an odd number of rounds: one barrel loaded.
+	 */
+	canReload(): boolean
+	{
+		const held = this.ready;
+		return held !== null && held.clipCapacity > 0 && held.clip < held.clipCapacity && this.reserve() >= 1;
+	}
+
+	/** Moves up to `count` rounds from the reserve into the clip. */
+	loadClip(count: number): void
+	{
+		const held = this.ready!;
+		const loaded = Math.max(0, Math.min(count, held.clipCapacity - held.clip, this.reserve()));
+		held.clip += loaded;
+		const key = this.ammoKey(false);
+		if (key !== null)
+			this.ammo.set(key, (this.ammo.get(key) ?? 0) - loaded);
+	}
+
+	/** RRWM's CheckForReloadRequest: the reload button, or RM_FULLAUTO once its timer runs out. */
+	private wantsReload(): boolean
+	{
+		const held = this.ready!;
+		if (!this.canReload())
+			return false;
+		if (this.input.reload)
+			return true;
+		// RRWM's !CheckClip(): neither fire mode can shoot from what's in the clip.
+		const clipEmpty = !(this.usesClip(false) && this.canFire(false)) && !(this.usesClip(true) && this.canFire(true));
+		if (held.reloadMode !== RM_FULLAUTO || !clipEmpty)
+		{
+			held.autoReloadTimer = 0;
+			return false;
+		}
+		if (held.autoReloadTimer >= AUTO_RELOAD_DELAY)
+		{
+			held.autoReloadTimer = 0;
+			return true;
+		}
+		held.autoReloadTimer++;
+		return false;
+	}
+
+	private startReload(): void
+	{
+		// RRWM's PreReload.
+		this.refire = 0;
+		this.switchWindow = false;
+		this.setLabel("Reload");
+	}
+
+	/**
+	 * Fire or AltFire pressed in Ready. Like RRWM's CheckAmmo: fire if there's enough; otherwise,
+	 * on a fresh press, reload (unless RM_MANUAL) or dry-fire. Holding the button doesn't reload,
+	 * so you can't reload by accident at the end of a burst.
+	 */
+	private attack(alt: boolean): boolean
+	{
+		const held = this.ready!;
+		if (this.canFire(alt))
+		{
+			// Firing breaks out of a round-by-round reload, into FireReload if the weapon has one.
+			const fromReload = held.sequence === "inProgress" || held.sequence === "interruptible" || held.sequence === "interrupted";
+			held.sequence = "none";
+			this.firingAlt = alt;
+			this.lastAttack = "fire";
+			this.switchWindow = false;
+			if (!fromReload || !this.setLabel(alt ? "AltFireReload" : "FireReload"))
+				this.setLabel(alt ? "AltFire" : "Fire");
+			return true;
+		}
+		if (!this.usesClip(alt) || (alt ? this.previousInput.altFire : this.previousInput.fire))
+			return false;
+		if (held.reloadMode !== RM_MANUAL && this.canReload())
+		{
+			this.startReload();
+			return true;
+		}
+		return this.dryFire(alt, ["DryFire"]);
+	}
+
+	private dryFire(alt: boolean, labels: string[]): boolean
+	{
+		for (const label of labels)
+		{
+			if (this.setLabel(alt ? label.replace(/^Dry/, "DryAlt") : label))
+			{
+				this.firingAlt = alt;
+				this.lastAttack = "dry";
+				this.switchWindow = false;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** A_ReFire: loop back into the attack while it's held, into the dry-fire states if it can't shoot. */
+	reFire(label: Value | undefined): void
+	{
+		const alt = this.firingAlt;
+		if (!(alt ? this.input.altFire : this.input.fire))
+		{
+			this.refire = 0;
+			return;
+		}
+		if (this.canFire(alt))
+		{
+			if (this.ready!.tracksRefire)
+				this.refire = Math.min(this.refire + 1, MAX_REFIRE);
+			this.lastAttack = "fire";
+			if (label !== undefined && label !== "")
+				this.setLabel(String(label));
+			else if (!this.setLabel(alt ? "AltHold" : "Hold"))
+				this.setLabel(alt ? "AltFire" : "Fire");
+			return;
+		}
+		this.refire = 0;
+		if (this.usesClip(alt))
+			this.dryFire(alt, this.lastAttack === "fire" ? ["DryFireCooldown", "DryHold", "DryFire"] : ["DryHold", "DryFire"]);
+	}
+
+	/** A_DryReFire: A_ReFire, but only while dry-firing. */
+	dryReFire(): void
+	{
+		if (this.lastAttack === "dry")
+			this.reFire(undefined);
+	}
+
+	/** RRWM's ReloadableWeapon.Tick: pressing reload a second time stops a round-by-round reload. */
+	private trackReloadSequence(): void
+	{
+		const held = this.ready;
+		if (!held)
+			return;
+		const button = this.input.reload === true;
+		if (held.sequence === "inProgress" && !button)
+			held.sequence = "interruptible";
+		else if (held.sequence === "interruptible" && button)
+			held.sequence = "interrupted";
+		else if (held.sequence === "finished" && !button)
+			held.sequence = "none";
+	}
+
+	/** A_ReloadOneRound: one round in, and the start of a sequence the player can interrupt. */
+	reloadOneRound(): void
+	{
+		this.loadClip(1);
+		if (this.ready!.sequence === "none")
+			this.ready!.sequence = "inProgress";
+	}
+
+	/** A_CheckReloadDone: full, nothing left to load, or interrupted: jump to ReloadDone, else Ready. */
+	checkReloadDone(): void
+	{
+		const held = this.ready!;
+		const interrupted = held.sequence === "interrupted";
+		if (this.canReload() && !interrupted)
+			return;
+		held.sequence = interrupted ? "finished" : "none";
+		if (!this.setLabel("ReloadDone"))
+			this.setLabel("Ready");
+	}
+
+	/** RRWM's GetUpState: a weapon coming up starts with a fresh timer and no reload in progress. */
+	private raising(held: HeldWeapon): void
+	{
+		held.autoReloadTimer = 0;
+		held.sequence = "none";
 	}
 
 	setLabel(label: string, offset = 0): boolean
@@ -351,8 +583,21 @@ export class WeaponUser
 			constant: (name: string) => WEAPON_CONSTANTS.get(name.toUpperCase()),
 			call: (name: string, args: Value[]) =>
 			{
-				if (name.toLowerCase() === "random")
-					return this.random.range(Number(args[0]), Number(args[1]));
+				switch (name.toLowerCase())
+				{
+					case "random":
+						return this.random.range(Number(args[0]), Number(args[1]));
+					// RRWM's, for A_JumpIf(invoker.GetClipAmount() == 0, ...).
+					case "getclipamount":
+						return this.ready?.clip ?? 0;
+					case "getclipcapacity":
+						return this.ready?.clipCapacity ?? 0;
+					case "countinv":
+					{
+						const key = String(args[0]).toLowerCase();
+						return this.ammo.get(key) ?? (this.weapons.has(key) ? 1 : 0);
+					}
+				}
 				return undefined;
 			},
 		};
@@ -398,12 +643,8 @@ export class WeaponUser
 			return;
 		}
 		this.events.push({ type: "switched", weapon: next.info.name });
+		this.raising(next);
 		this.setLabel("Select");
-	}
-
-	refireHeld(): boolean
-	{
-		return (this.firingAlt ? this.input.altFire : this.input.fire) && this.hasAmmo(this.firingAlt);
 	}
 
 	get isFiringAlt(): boolean
@@ -430,6 +671,8 @@ export function damageScale(weapon: ClassInfo, distance: number): number
 }
 
 action("A_WeaponReady", (user, [flags]) => user.markReady(num(flags, 0)));
+// RRWM's name for it. Ours already handles reloading, so it's the same thing.
+action("A_ReloadableWeaponReady", (user, [flags]) => user.markReady(num(flags, 0)));
 action("A_Raise", (user, [speed]) => user.raise(num(speed, user.switchSpeed)));
 action("A_Lower", (user, [speed]) => user.lower(num(speed, user.switchSpeed)));
 
@@ -475,21 +718,8 @@ action("A_CustomPunch", (user, [damage, _noRandom, _flags, _puff, range]) =>
 });
 action("A_Punch", (user) => user.events.push({ type: "melee", weapon: user.ready!.info.name, damage: 10, range: 64 }));
 
-action("A_ReFire", (user, [label]) =>
-{
-	if (user.refireHeld())
-	{
-		if (user.ready!.tracksRefire)
-			user.refire = Math.min(user.refire + 1, MAX_REFIRE);
-		const alt = user.isFiringAlt;
-		if (label !== undefined && label !== "")
-			user.setLabel(String(label));
-		else if (!user.setLabel(alt ? "AltHold" : "Hold"))
-			user.setLabel(alt ? "AltFire" : "Fire");
-	}
-	else
-		user.refire = 0;
-});
+action("A_ReFire", (user, [label]) => user.reFire(label));
+action("A_DryReFire", (user) => user.dryReFire());
 action("A_ClearReFire", (user) => { user.refire = 0; });
 
 action("A_GunFlash", (user) => user.events.push({ type: "flash", weapon: user.ready!.info.name }));
@@ -506,50 +736,22 @@ action("A_ZoomToggle", (user, [factor]) =>
 	user.events.push({ type: "zoom", factor: user.zoomFactor });
 });
 
-// Chambers: A_Unchamber/A_Chamber empty or fill them for free (a bolt cycling a round that was
-// already paid for when fired); A_Load fills them from the ammo pool (shells into barrels).
-action("A_Unchamber", (user, [count]) =>
+// RRWM's reload actions. Reload states are entered by the reload button, by pressing fire on a
+// clip that can't fire, by RM_FULLAUTO's timer, or by the weapon itself (Goto Reload).
+action("A_ReloadFullClip", (user) => user.loadClip(user.ready!.clipCapacity));
+action("A_ReloadOneRound", (user) => user.reloadOneRound());
+action("A_CheckReloadDone", (user) => user.checkReloadDone());
+
+action("A_JumpIf", (user, [condition, label]) =>
 {
-	const held = user.ready!;
-	held.loaded = Math.max(0, held.loaded - num(count, held.chambers));
-});
-action("A_Chamber", (user, [count]) =>
-{
-	const held = user.ready!;
-	held.loaded = Math.min(held.chambers, held.loaded + num(count, held.chambers));
-});
-action("A_Load", (user, [count]) =>
-{
-	const held = user.ready!;
-	const type = user.property("weapon.ammotype");
-	const wanted = Math.min(held.chambers - held.loaded, num(count, held.chambers));
-	if (type === undefined || type === "")
-	{
-		held.loaded += wanted;
-		return;
-	}
-	const key = String(type).toLowerCase();
-	const taken = Math.min(wanted, user.ammo.get(key) ?? 0);
-	user.ammo.set(key, (user.ammo.get(key) ?? 0) - taken);
-	held.loaded += taken;
-});
-action("A_JumpIfChambered", (user, [count, label]) =>
-{
-	if (user.ready!.loaded >= num(count, 1))
+	if (condition)
 		user.setLabel(String(label));
 });
+// GZDoom's: jump if this fire mode can't shoot, counting both the clip and the reserve.
 action("A_JumpIfNoAmmo", (user, [label]) =>
 {
-	const type = user.property("weapon.ammotype");
-	if (type === undefined || type === "")
-		return;
-	const needed = Math.max(1, num(user.property(user.isFiringAlt ? "weapon.ammouse2" : "weapon.ammouse"), 1));
-	if ((user.ammo.get(String(type).toLowerCase()) ?? 0) < needed)
-		user.setLabel(String(label));
-});
-action("A_JumpIfUnchambered", (user, [label]) =>
-{
-	if (user.ready!.unchambered)
+	const alt = user.isFiringAlt;
+	if (!user.canFire(alt) && !user.hasAmmo(alt))
 		user.setLabel(String(label));
 });
 

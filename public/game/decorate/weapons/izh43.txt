@@ -1,22 +1,25 @@
-// A real double-barrel. Each barrel holds one shell (Weapon.Chambers 2), loaded from the ammo pool
-// when you reload, so a full reload costs 2 shells.
+// A real double-barrel: two barrels (Weapon.ClipCapacity 2) loaded from the shell reserve.
 //  - Fire: both barrels, as the Super Shotgun does it: 20 pellets in an 11.2 x 7.1 degree cone,
 //    each rolling Doom's 5 x 1d3 damage (200 on average point blank, 300 in theory). Kills ~94% of
 //    the time at 5 m, ~45% at 8 m.
 //  - AltFire: one barrel, 10 pellets, about half the damage, and you can follow up with the other
 //    barrel quickly, e.g. to finish someone off.
-//  - Fire with one barrel left reloads the empty one instead of firing. There's no reload key, so
-//    this is how you top up after an AltFire. Out of shells, it fires the last barrel instead.
+//  - With one barrel loaded, Fire (or the reload key) reloads the empty one. Out of shells, only
+//    AltFire can fire that last barrel.
 // No damage falloff: the spread is what limits its range, like in Doom. The reload is owed if you
-// switch away mid-cycle, but you can switch away (to finish someone with the 1911) right after a shot.
+// switch away mid-reload (it starts again when you come back), but you can switch away (to finish
+// someone with the 1911) right after a shot.
 
 Weapon SS_IZH43 : SS_Weapon
 {
 	Tag "WM93"
 	Weapon.AmmoType "SS_Shells"
-	// Shells are taken when loading the barrels (A_Load), not when firing.
-	Weapon.AmmoUse 0
-	Weapon.Chambers 2
+	Weapon.AmmoUse 2
+	// AltFire takes its shell from the same barrels; that's what having the same AmmoType2 means.
+	Weapon.AmmoType2 "SS_Shells"
+	Weapon.AmmoUse2 1
+	Weapon.ClipCapacity 2
+	Weapon.ReloadMode RM_FULLAUTO
 	States
 	{
 		Select:
@@ -28,54 +31,48 @@ Weapon SS_IZH43 : SS_Weapon
 			Wait
 
 		Ready:
-			IZH43 A 0 A_JumpIfUnchambered("Cycle")
 			IZH43 A 1 A_WeaponReady
 			Loop
-
-		Fire:
-			IZH43 A 0 A_JumpIfChambered(2, "FireBoth")
-			IZH43 A 0 A_JumpIfNoAmmo("AltFire")
-			Goto Cycle
 
 		// Doom 64's Super Shotgun timing. Doom 64 runs at 30 tics a second and its shot takes 46 of
 		// them (1, 4 fire, 7, 5, 5, 5, 5, 5 load, 4 close, 5 refire), so at our 35 that's 54 tics,
 		// rounded step by step: 1.53 s, as on the N64. Holding fire skips the last state (A_ReFire
 		// jumps as soon as it's entered, like Doom), so held refire is 48 tics: Doom 64's 1.37 s.
-		FireBoth:
+		Fire:
 			IZH43 A 1
-			IZH43Fire A 5 { A_Unchamber; A_FireBullets(11.2, 7.1, 20, 5, "BulletPuff", FBF_DOOMDAMAGE); A_WeaponRotate(-10, 0, 0); }
+			IZH43Fire A 5 { A_FireBullets(11.2, 7.1, 20, 5, "BulletPuff", FBF_USEAMMO | FBF_DOOMDAMAGE); A_WeaponRotate(-10, 0, 0); }
 			IZH43 A 8 A_WeaponRotate(-4, 0, 0)
-			Goto Cycle
+			Goto Reload
 
 		AltFire:
 			IZH43 A 1
-			IZH43Fire A 5 { A_Unchamber(1); A_FireBullets(11.2, 7.1, 10, 5, "BulletPuff", FBF_DOOMDAMAGE); A_WeaponRotate(-6, 0, 0); }
-			IZH43 A 0 A_JumpIfUnchambered("LastBarrel")
+			IZH43Fire A 5 { A_FireBullets(11.2, 7.1, 10, 5, "BulletPuff", FBF_USEAMMO | FBF_DOOMDAMAGE); A_WeaponRotate(-6, 0, 0); }
+			IZH43 A 0 A_JumpIf(GetClipAmount() == 0, "LastBarrel")
 			IZH43 A 6 A_WeaponRotate(-2, 0, 0)
 			IZH43 A 4 A_WeaponRotate(0, 0, 0)
 			Goto Ready
 
 		LastBarrel:
 			IZH43 A 8 A_WeaponRotate(-4, 0, 0)
-			Goto Cycle
+			Goto Reload
 
 		// Straight down and back up, Super Shotgun style, so it reads the same centered or held to the side.
-		Cycle:
-			IZH43 A 0 A_JumpIfNoAmmo("Empty")
+		Reload:
+			IZH43 A 0 A_CheckReloadDone
 			IZH43 A 0 A_WeaponReady(WRF_NOFIRE)
 			IZH43 A 6 { A_WeaponOffset(0, 48); A_WeaponRotate(16, 0, 0); }
 			IZH43 A 6 { A_WeaponOffset(0, 66); A_WeaponRotate(32, 0, 0); }
 			IZH43 A 6
 			IZH43 A 5
 			IZH43 A 6 { A_WeaponOffset(0, 48); A_WeaponRotate(12, 0, 0); }
-			IZH43 A 5 { A_WeaponOffset(0, 32); A_WeaponRotate(0, 0, 0); A_Load; }
+			IZH43 A 5 { A_WeaponOffset(0, 32); A_WeaponRotate(0, 0, 0); A_ReloadFullClip; }
 			IZH43 A 6 A_ReFire
 			Goto Ready
 
-		// Out of shells with empty barrels: hold the gun (and allow switching) until some turn up.
-		Empty:
-			IZH43 A 1 { A_WeaponOffset(0, 32); A_WeaponRotate(0, 0, 0); A_WeaponReady(WRF_NOFIRE); }
-			IZH43 A 0 A_JumpIfNoAmmo("Empty")
-			Goto Cycle
+		// Out of shells, so there was nothing to load: straighten up and wait in Ready. RM_FULLAUTO
+		// reloads by itself once shells turn up.
+		ReloadDone:
+			IZH43 A 0 { A_WeaponOffset(0, 32); A_WeaponRotate(0, 0, 0); }
+			Goto Ready
 	}
 }

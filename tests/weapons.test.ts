@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ClassInfo, compileClasses, loadDecorate } from "../src/shared/defs/compile";
+import { parseDecorate } from "../src/shared/defs/decorate";
 import { SimRandom } from "../src/shared/sim/random";
 import { damageScale, DEFAULT_SWITCH_SPEED, KNOWN_WEAPON_ACTIONS, WEAPON_BOTTOM, WEAPON_CONSTANTS, WEAPON_TOP, WeaponEvent, WeaponInput, WeaponUser } from "../src/shared/sim/weapons";
 
@@ -16,6 +17,7 @@ beforeAll(async () =>
 
 const idle: WeaponInput = { fire: false, altFire: false, zoom: false };
 const firing: WeaponInput = { fire: true, altFire: false, zoom: false };
+const reloading: WeaponInput = { fire: false, altFire: false, zoom: false, reload: true };
 const RAISE_TICS = (WEAPON_BOTTOM - WEAPON_TOP) / DEFAULT_SWITCH_SPEED;
 
 function armed(...weapons: string[]): WeaponUser
@@ -77,7 +79,7 @@ describe("weapon sim", () =>
 		const user = armed("SS_AWM", "SS_1911");
 		run(user, firing, 1);
 		run(user, idle, 6);
-		expect(user.ready!.unchambered).toBe(true);
+		expect(user.ready!.clip).toBe(0);
 		user.select("SS_1911");
 		run(user, idle, 10);
 		expect(user.ready!.info.name).toBe("SS_AWM");
@@ -103,11 +105,11 @@ describe("weapon sim", () =>
 		user.select("SS_IZH43");
 		run(user, idle, RAISE_TICS * 2 + 4);
 		expect(user.ready!.info.name).toBe("SS_IZH43");
-		expect(user.weapons.get("ss_izh43")!.unchambered).toBe(true);
-		// Firing right away does nothing until the owed cycle finishes.
+		expect(user.weapons.get("ss_izh43")!.clip).toBe(0);
+		// Firing right away starts the owed reload instead of firing.
 		expect(hitscans(run(user, firing, 3))).toHaveLength(0);
-		run(user, idle, 30);
-		expect(user.weapons.get("ss_izh43")!.unchambered).toBe(false);
+		run(user, idle, 40);
+		expect(user.weapons.get("ss_izh43")!.clip).toBe(2);
 		expect(hitscans(run(user, firing, 3))).toHaveLength(1);
 	});
 
@@ -136,7 +138,7 @@ describe("weapon sim", () =>
 		const first = hitscans(run(user, altFiring, 1).concat(run(user, idle, 2)));
 		expect(first).toHaveLength(1);
 		expect(first[0]!.bullets).toHaveLength(10);
-		expect(user.ready!.loaded).toBe(1);
+		expect(user.ready!.clip).toBe(1);
 
 		// The second barrel is ready again within about 16 tics, long before a reload would be.
 		const second: number[] = [];
@@ -147,7 +149,7 @@ describe("weapon sim", () =>
 				second.push(tic);
 		}
 		expect(second).toHaveLength(1);
-		expect(user.ready!.loaded).toBe(0);
+		expect(user.ready!.clip).toBe(0);
 	});
 
 	it("reloads instead of firing a lone barrel on primary, one shell per empty barrel", () =>
@@ -157,10 +159,10 @@ describe("weapon sim", () =>
 		const before = shells();
 		run(user, altFiring, 1);
 		run(user, idle, 20);
-		expect(user.ready!.loaded).toBe(1);
+		expect(user.ready!.clip).toBe(1);
 		expect(hitscans(run(user, firing, 1))).toHaveLength(0);
 		run(user, idle, 60);
-		expect(user.ready!.loaded).toBe(2);
+		expect(user.ready!.clip).toBe(2);
 		expect(shells()).toBe(before - 1);
 
 		// Both barrels again, so the next Fire is the full 20 pellets.
@@ -169,16 +171,34 @@ describe("weapon sim", () =>
 		expect(both[0]!.bullets).toHaveLength(20);
 	});
 
-	it("fires a lone barrel on primary when there are no shells to reload it with", () =>
+	it("can't fire a lone barrel on primary with no shells to reload, but AltFire can", () =>
 	{
 		const user = armed("SS_IZH43");
 		user.ammo.set("ss_shells", 0);
 		run(user, altFiring, 1);
 		run(user, idle, 20);
-		const lone = hitscans(run(user, firing, 3));
+		expect(hitscans(run(user, firing, 3))).toHaveLength(0);
+		run(user, idle, 2);
+		const lone = hitscans(run(user, altFiring, 1).concat(run(user, idle, 2)));
 		expect(lone).toHaveLength(1);
 		expect(lone[0]!.bullets).toHaveLength(10);
-		expect(user.ready!.loaded).toBe(0);
+		expect(user.ready!.clip).toBe(0);
+	});
+
+	it("reloads the empty barrel with the reload key, and ignores the key with both loaded", () =>
+	{
+		const user = armed("SS_IZH43");
+		run(user, reloading, 1);
+		run(user, idle, 3);
+		expect(user.psprite.y).toBe(WEAPON_TOP);
+
+		run(user, altFiring, 1);
+		run(user, idle, 20);
+		run(user, reloading, 1);
+		run(user, idle, 3);
+		expect(user.psprite.y).toBeGreaterThan(WEAPON_TOP);
+		run(user, idle, 40);
+		expect(user.ready!.clip).toBe(2);
 	});
 
 	it("sits empty with no shells instead of firing or reloading forever", () =>
@@ -187,11 +207,11 @@ describe("weapon sim", () =>
 		user.ammo.set("ss_shells", 0);
 		expect(hitscans(run(user, firing, 3))).toHaveLength(1);
 		run(user, idle, 80);
-		expect(user.ready!.loaded).toBe(0);
+		expect(user.ready!.clip).toBe(0);
 		expect(hitscans(run(user, firing, 30))).toHaveLength(0);
 		user.giveAmmo("SS_Shells", 1);
 		run(user, idle, 60);
-		expect(user.ready!.loaded).toBe(1);
+		expect(user.ready!.clip).toBe(1);
 	});
 
 	it("only counts refire for single-bullet weapons, and caps it", () =>
@@ -218,11 +238,151 @@ describe("weapon sim", () =>
 		expect(shots.every((s) => s.bullets[0]!.yaw === 0 && s.bullets[0]!.pitch === 0)).toBe(true);
 	});
 
-	it("stops firing when out of ammo", () =>
+	it("stops firing when out of ammo: the round in the chamber, then the one in reserve", () =>
 	{
 		const user = armed("SS_AWM");
 		user.ammo.set("ss_boltrounds", 1);
-		expect(hitscans(run(user, firing, 120))).toHaveLength(1);
+		expect(hitscans(run(user, firing, 160))).toHaveLength(2);
+		expect(user.ready!.clip).toBe(0);
+		expect(user.psprite.y).toBe(WEAPON_TOP);
+	});
+});
+
+// A tube-fed pump, for the RRWM features the game's own weapons don't use.
+const PUMP = `
+Weapon Pump
+{
+	Weapon.AmmoType "Shell"
+	Weapon.AmmoUse 1
+	Weapon.ClipCapacity 4
+	States
+	{
+		Select:
+			PUMP A 1 A_Raise
+			Wait
+
+		Deselect:
+			PUMP A 1 A_Lower
+			Wait
+
+		Ready:
+			PUMP A 1 A_WeaponReady
+			Loop
+
+		Fire:
+			PUMP A 10 A_FireBullets(5, 5, 7, 5)
+			Goto Ready
+
+		Reload:
+			PUMP R 0 A_CheckReloadDone
+			PUMP R 5 A_ReloadOneRound
+			PUMP R 1 A_WeaponReady
+			Loop
+
+		FireReload:
+			PUMP B 10 A_FireBullets(5, 5, 7, 5)
+			Goto Ready
+
+		DryFire:
+			PUMP C 4
+			Goto Ready
+	}
+}
+
+Weapon ManualPump : Pump
+{
+	Weapon.ReloadMode RM_MANUAL
+}
+
+Weapon AutoPump : Pump
+{
+	Weapon.ReloadMode RM_FULLAUTO
+}
+`;
+
+function pump(name = "Pump", clip = 0, reserve = 10): WeaponUser
+{
+	const { classes: pumps, warnings } = compileClasses(parseDecorate(PUMP, "pump.txt").flatMap((item) => (item.type === "class" ? [item.def] : [])), {
+		knownActions: KNOWN_WEAPON_ACTIONS,
+		constants: WEAPON_CONSTANTS,
+	});
+	expect(warnings).toEqual([]);
+	const user = new WeaponUser(new SimRandom(1), pumps);
+	user.give(name).clip = clip;
+	user.ammo.set("shell", reserve);
+	user.select(name);
+	run(user, idle, RAISE_TICS + 2);
+	return user;
+}
+
+describe("RRWM-style reloading", () =>
+{
+	it("loads a round at a time until full", () =>
+	{
+		const user = pump();
+		run(user, reloading, 1);
+		run(user, idle, 40);
+		expect(user.ready!.clip).toBe(4);
+		expect(user.ammo.get("shell")).toBe(6);
+		expect(user.psprite.frame).toBe("A");
+	});
+
+	it("stops a round-by-round reload when reload is pressed again", () =>
+	{
+		const user = pump();
+		run(user, reloading, 1);
+		run(user, idle, 3);
+		run(user, reloading, 1);
+		run(user, idle, 30);
+		expect(user.ready!.clip).toBeGreaterThan(0);
+		expect(user.ready!.clip).toBeLessThan(4);
+		expect(user.psprite.frame).toBe("A");
+	});
+
+	it("fires out of a round-by-round reload into FireReload", () =>
+	{
+		const user = pump();
+		run(user, reloading, 1);
+		// Held through the first round going in; it fires at the loop's A_WeaponReady.
+		expect(hitscans(run(user, firing, 7))).toHaveLength(1);
+		expect(user.psprite.frame).toBe("B");
+		expect(user.ready!.sequence).toBe("none");
+	});
+
+	it("reloads when you press fire on an empty clip (RM_SEMIAUTO), but not while still holding it", () =>
+	{
+		const user = pump("Pump", 1);
+		expect(hitscans(run(user, firing, 30))).toHaveLength(1);
+		expect(user.psprite.frame).toBe("A");
+		run(user, idle, 1);
+		run(user, firing, 1);
+		expect(user.psprite.frame).toBe("R");
+	});
+
+	it("dry-fires when there's nothing to reload with", () =>
+	{
+		const user = pump("Pump", 0, 0);
+		run(user, firing, 1);
+		expect(user.psprite.frame).toBe("C");
+	});
+
+	it("only reloads on the reload key in RM_MANUAL", () =>
+	{
+		const user = pump("ManualPump");
+		run(user, firing, 1);
+		expect(user.psprite.frame).toBe("C");
+		run(user, idle, 6);
+		run(user, reloading, 1);
+		expect(user.psprite.frame).toBe("R");
+	});
+
+	it("reloads by itself after 10 tics in Ready with an empty clip (RM_FULLAUTO)", () =>
+	{
+		const user = pump("AutoPump");
+		run(user, idle, 5);
+		expect(user.psprite.frame).toBe("A");
+		run(user, idle, 10);
+		expect(user.psprite.frame).toBe("R");
 	});
 });
 

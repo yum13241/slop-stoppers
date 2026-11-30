@@ -13,8 +13,8 @@ npm run dev      # http://localhost:5173
 ```
 
 - `/` is the firing range: click to look, WASD, Space jump, **M cycles movement styles**, LMB fire,
-  RMB alt-fire (or zoom), Z zoom, 1-7 or the wheel to switch weapons, H hand, B blood color,
-  **R reloads the weapon files and models** after you edit them.
+  RMB alt-fire (or zoom), Z zoom, R reload, 1-7 or the wheel to switch weapons, H hand, B blood
+  color, **F5 reloads the weapon files and models** after you edit them.
 - `/?gallery` shows every converted model side by side, for checking new assets.
 - `?scale=0.5` renders at half resolution (for the weak laptops).
 - `?blood=purple` (or B in the range) turns blood purple, for events where red is too much.
@@ -57,11 +57,7 @@ It reads like GZDoom's DECORATE, with these differences:
 - Default `A_Raise`/`A_Lower` speed is 12 (Slick'n Smooth's default), not 6.
 - `A_WeaponReady(WRF_NOFIRE)` opens a switch window that stays open until the weapon reaches a
   full `A_WeaponReady` again.
-- New: chambers. `Weapon.Chambers N` is how many rounds sit in the gun (2 for a double-barrel).
-  `A_Unchamber(n)`/`A_Chamber(n)` empty or fill them for free (a bolt cycling), `A_Load(n)` fills
-  them from the ammo pool (shells into barrels), `A_JumpIfUnchambered("Label")` (all empty),
-  `A_JumpIfChambered(n, "Label")` (at least n loaded), `A_JumpIfNoAmmo("Label")`. Loaded rounds
-  survive being holstered, so you can't skip a bolt cycle or a reload by switching away and back.
+- Reloading is built in, modeled on RRWM's (see below).
 - `refire` only counts up for weapons that fire single bullets (it's only used for "first shot is
   exact"), and stops at 255.
 - New: `A_ZoomToggle`, `Weapon.ZoomFactor`, `Weapon.ZoomSpread` (spread multiplier while zoomed).
@@ -75,6 +71,31 @@ It reads like GZDoom's DECORATE, with these differences:
 - From ZScript: trailing `;`, `Default { }`, `States(Weapon)`, and `{ A_One(); A_Two(); }` blocks
   (plain calls only).
 - GZDoom actions we haven't implemented load as warnings, not errors.
+
+## Reloading
+
+Modeled on RRWM (the reload library Slick'n Smooth uses), built into `Weapon` instead of a
+`ReloadableWeapon` base class:
+
+- `Weapon.ClipCapacity N` gives a weapon a clip. Without one, it fires straight from the ammo pool,
+  like Doom. With one, `A_FireBullets` (with `FBF_USEAMMO`, the default) takes `Weapon.AmmoUse`
+  from the clip, and so does AltFire if `Weapon.AmmoType2` is the same type (with `AmmoUse2`).
+  The ammo pool is the reserve that reloads take from. The clip survives being holstered.
+- The `Reload` state is entered by the reload key, by pressing fire when the clip can't fire,
+  by `Weapon.ReloadMode RM_FULLAUTO` after 10 tics in Ready unable to fire, or by the weapon
+  itself (`Goto Reload`). `RM_SEMIAUTO` (the default, as in RRWM) doesn't do the timer;
+  `RM_MANUAL` only reloads on the key. Holding fire through the last shot doesn't reload; press it
+  again.
+- `A_WeaponReady` takes reload requests wherever it allows firing, so `A_ReloadableWeaponReady`
+  is just another name for it. A `WRF_NOFIRE` switch window doesn't take them.
+- `A_ReloadFullClip`, `A_ReloadOneRound`, `A_CheckReloadDone` (jumps to `ReloadDone`, else
+  `Ready`, when full, out of reserve, or interrupted), `A_DryReFire`. In a round-by-round loop,
+  pressing reload again stops it, and firing goes to `FireReload`/`AltFireReload` if they exist.
+- Dry fire states: `DryFire`, `DryHold`, `DryFireCooldown` and their `DryAlt` versions.
+- `A_JumpIf(GetClipAmount() == 0, "Label")`. `invoker.GetClipAmount()` works too, and so do
+  `GetClipCapacity()` and `CountInv("Type")`.
+- Unlike RRWM, a clip loads one round at a time even when a shot takes more, so a double-barrel
+  can hold one shell (`AmmoUse 2` for both barrels, `AmmoUse2 1` for one).
 
 ## Movement
 

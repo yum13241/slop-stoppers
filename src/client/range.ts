@@ -82,9 +82,9 @@ export async function startRange(): Promise<void>
 	user.select(ROSTER[weaponIndex]!);
 
 	const keys = new Set<string>();
-	const buttons = { fire: false, alt: false, zoom: false };
+	const buttons = { fire: false, alt: false, zoom: false, reload: false };
 	// A click can be shorter than a tic (28 ms); remember it until the sim has seen it once.
-	const pressed = { fire: false, alt: false, zoom: false };
+	const pressed = { fire: false, alt: false, zoom: false, reload: false };
 	const bloodParam = params.get("blood");
 	let shotsFired = 0;
 	const effects = new Effects(scene, bloodParam && bloodParam in BLOOD_COLORS ? (bloodParam as BloodColor) : "red");
@@ -100,7 +100,13 @@ export async function startRange(): Promise<void>
 		if (e.code === "KeyZ")
 			buttons.zoom = pressed.zoom = true;
 		if (e.code === "KeyR")
+			buttons.reload = pressed.reload = true;
+		// F5 is "refresh" anyway; here it refreshes the weapon files and models without losing your place.
+		if (e.code === "F5")
+		{
+			e.preventDefault();
 			void reloadDefs();
+		}
 		if (e.code === "KeyM")
 		{
 			playerClass = (playerClass + 1) % playerClasses.length;
@@ -119,6 +125,8 @@ export async function startRange(): Promise<void>
 		keys.delete(e.code);
 		if (e.code === "KeyZ")
 			buttons.zoom = false;
+		if (e.code === "KeyR")
+			buttons.reload = false;
 	});
 	addEventListener("mousedown", (e) =>
 	{
@@ -147,8 +155,8 @@ export async function startRange(): Promise<void>
 	{
 		if (document.pointerLockElement === canvas)
 			return;
-		buttons.fire = buttons.alt = buttons.zoom = false;
-		pressed.fire = pressed.alt = pressed.zoom = false;
+		buttons.fire = buttons.alt = buttons.zoom = buttons.reload = false;
+		pressed.fire = pressed.alt = pressed.zoom = pressed.reload = false;
 		keys.clear();
 	});
 	addEventListener("wheel", (e) => selectWeapon((weaponIndex + (e.deltaY > 0 ? 1 : ROSTER.length - 1)) % ROSTER.length));
@@ -195,6 +203,7 @@ export async function startRange(): Promise<void>
 		fire: (on: boolean) => { buttons.fire = on; pressed.fire ||= on; },
 		alt: (on: boolean) => { buttons.alt = on; pressed.alt ||= on; },
 		zoom: (on: boolean) => { buttons.zoom = on; pressed.zoom ||= on; },
+		reload: (on: boolean) => { buttons.reload = on; pressed.reload ||= on; },
 		look: (yaw: number, pitch: number) => { player.yaw = yaw; player.pitch = pitch; },
 		hand: (hand: "center" | "right" | "left") => { viewmodel.hand = hand; },
 		blood: (color: BloodColor) => { effects.bloodColor = color; },
@@ -216,8 +225,8 @@ export async function startRange(): Promise<void>
 		eyePrevious.copy(eyeCurrent);
 		eyeCurrent.set(mover.position.x, mover.position.y + mover.params.viewHeight, mover.position.z);
 
-		user.tick({ fire: buttons.fire || pressed.fire, altFire: buttons.alt || pressed.alt, zoom: buttons.zoom || pressed.zoom });
-		pressed.fire = pressed.alt = pressed.zoom = false;
+		user.tick({ fire: buttons.fire || pressed.fire, altFire: buttons.alt || pressed.alt, zoom: buttons.zoom || pressed.zoom, reload: buttons.reload || pressed.reload });
+		pressed.fire = pressed.alt = pressed.zoom = pressed.reload = false;
 		for (const event of user.events.splice(0))
 			handleEvent(event);
 		viewmodel.afterTic(user);
@@ -389,12 +398,12 @@ export async function startRange(): Promise<void>
 		const ammoType = user.property("weapon.ammotype");
 		hud.textContent = [
 			`${tag(playerClasses[playerClass])} movement   ${Math.round(mover.horizontalSpeed * UNITS_PER_METER)} ups${mover.onGround ? "" : "   (air)"}`,
-			`${tag(user.ready?.info)}${user.pending ? ` -> ${tag(user.pending.info)}` : ""}   ammo ${ammoType ? user.ammo.get(String(ammoType).toLowerCase()) ?? 0 : "-"}   zoom ${zoom.toFixed(1)}x   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
-			`state ${sprite.sprite} ${sprite.frame} tics ${sprite.tics}${label ? ` (${label})` : ""}   y ${sprite.y}   refire ${user.refire}${loadedText(user)}`,
+			`${tag(user.ready?.info)}${user.pending ? ` -> ${tag(user.pending.info)}` : ""}   ${ammoText(user, ammoType)}   zoom ${zoom.toFixed(1)}x   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
+			`state ${sprite.sprite} ${sprite.frame} tics ${sprite.tics}${label ? ` (${label})` : ""}   y ${sprite.y}   refire ${user.refire}`,
 			lastHit,
 			`${fps.toFixed(0)} fps   ${renderer.info.render.calls} draw calls   ${renderer.info.render.triangles} tris`,
 			"",
-			"click to look  WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  1-7 weapons  H hand  B blood color  R reload weapon files and models",
+			"click to look  WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  1-7 weapons  R reload  H hand  B blood color  F5 reload weapon files and models",
 			...defs.warnings.slice(0, 4),
 		].join("\n");
 	});
@@ -416,14 +425,14 @@ export async function startRange(): Promise<void>
 
 }
 
-function loadedText(user: WeaponUser): string
+/** "loaded 1/2   reserve 14" for weapons with a clip (barrels, tube or magazine: "clip" is RRWM's word), else the ammo pool. */
+function ammoText(user: WeaponUser, ammoType: unknown): string
 {
 	const held = user.ready;
-	if (!held)
-		return "";
-	if (held.chambers > 1)
-		return `   loaded ${held.loaded}/${held.chambers}`;
-	return held.unchambered ? "   UNCHAMBERED" : "";
+	const pool = ammoType ? user.ammo.get(String(ammoType).toLowerCase()) ?? 0 : "-";
+	if (!held || held.clipCapacity <= 0)
+		return `ammo ${pool}`;
+	return `loaded ${held.clip}/${held.clipCapacity}   reserve ${pool}${held.sequence !== "none" ? ` (${held.sequence})` : ""}`;
 }
 
 /** The in-game name (Tag), falling back to the class name. */

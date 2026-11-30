@@ -102,6 +102,15 @@ Weapon BetterGun : Gun
 		expect(pistol.states[findState(pistol, "Ready")!]!.sprite).toBe("1911");
 	});
 
+	it("reads ZScript's invoker.GetClipAmount() as GetClipAmount()", () =>
+	{
+		const { classes, warnings } = compile('Weapon Gun\n{\n\tStates\n\t{\n\t\tReady:\n\t\t\tGUN A 1 A_JumpIf(invoker.GetClipAmount() == 0, "Ready")\n\t\t\tLoop\n\t}\n}');
+		expect(warnings).toEqual([]);
+		const gun = classes.get("gun")!;
+		const call = gun.states[findState(gun, "Ready")!]!.actions[0]!;
+		expect(call.args[0]).toMatchObject({ kind: "binary", left: { kind: "call", name: "GetClipAmount" } });
+	});
+
 	it("inherits labels and resolves Super:: against the parent", () =>
 	{
 		const { classes } = compile(source);

@@ -59,6 +59,13 @@ function parsePrimary(stream: TokenStream): Expr
 			const lower = token.text.toLowerCase();
 			if (lower === "true" || lower === "false")
 				return { kind: "number", value: lower === "true" ? 1 : 0 };
+			// ZScript's invoker.GetClipAmount() (as RRWM writes it) is our GetClipAmount(): there's
+			// only one object an expression can ask, the weapon.
+			if ((lower === "invoker" || lower === "self") && stream.isPunct(".") && stream.peek(1).kind === "ident")
+			{
+				stream.next();
+				return parsePrimary(stream);
+			}
 			if (stream.isPunct("("))
 				return { kind: "call", name: token.text, args: parseArgs(stream) };
 			return { kind: "name", name: token.text };
