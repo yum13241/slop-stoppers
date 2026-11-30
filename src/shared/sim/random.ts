@@ -1,7 +1,7 @@
 /** Seeded RNG so the server and a replaying client roll the same spread. Returns 0..255 like Doom's P_Random. */
 export class SimRandom
 {
-	constructor(private state: number)
+	constructor(public state: number)
 	{
 	}
 

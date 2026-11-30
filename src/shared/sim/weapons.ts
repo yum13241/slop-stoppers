@@ -159,6 +159,31 @@ export interface PSprite
 	roll: number;
 }
 
+/**
+ * Everything a tic reads and writes, as plain data. The server sends the player's own copy, and
+ * the client compares it with what it predicted; on a mismatch it loads this and replays.
+ */
+export interface WeaponState
+{
+	weapons: { name: string; clip: number; autoReloadTimer: number; sequence: ReloadSequence }[];
+	ammo: [string, number][];
+	ready: string | null;
+	pending: string | null;
+	/** psprite, with its state as an index into the ready weapon's states. */
+	psprite: Omit<PSprite, "state"> & { state: number | null };
+	refire: number;
+	zoomFactor: number;
+	bob: boolean;
+	tics: number;
+	random: number;
+	readyFlags: number | null;
+	switchWindow: boolean;
+	firingAlt: boolean;
+	lastAttack: "fire" | "dry" | null;
+	input: WeaponInput;
+	previousInput: WeaponInput;
+}
+
 type ActionFn = (user: WeaponUser, args: Value[]) => void;
 
 const ACTIONS = new Map<string, ActionFn>();
@@ -217,6 +242,59 @@ export class WeaponUser
 
 	constructor(readonly random: SimRandom, private readonly classes: ReadonlyMap<string, ClassInfo>)
 	{
+	}
+
+	save(): WeaponState
+	{
+		const { state, ...sprite } = this.psprite;
+		return {
+			weapons: [...this.weapons.values()].map((held) => ({ name: held.info.name, clip: held.clip, autoReloadTimer: held.autoReloadTimer, sequence: held.sequence })),
+			ammo: [...this.ammo],
+			ready: this.ready?.info.name ?? null,
+			pending: this.pending?.info.name ?? null,
+			psprite: { ...sprite, state: state?.index ?? null },
+			refire: this.refire,
+			zoomFactor: this.zoomFactor,
+			bob: this.bob,
+			tics: this.tics,
+			random: this.random.state,
+			readyFlags: this.readyFlags,
+			switchWindow: this.switchWindow,
+			firingAlt: this.firingAlt,
+			lastAttack: this.lastAttack,
+			input: { ...this.input },
+			previousInput: { ...this.previousInput },
+		};
+	}
+
+	load(state: WeaponState): void
+	{
+		this.weapons.clear();
+		for (const saved of state.weapons)
+		{
+			const held = this.give(saved.name);
+			held.clip = saved.clip;
+			held.autoReloadTimer = saved.autoReloadTimer;
+			held.sequence = saved.sequence;
+		}
+		this.ammo.clear();
+		for (const [key, amount] of state.ammo)
+			this.ammo.set(key, amount);
+		this.ready = state.ready ? this.weapons.get(state.ready.toLowerCase()) ?? null : null;
+		this.pending = state.pending ? this.weapons.get(state.pending.toLowerCase()) ?? null : null;
+		const { state: index, ...sprite } = state.psprite;
+		Object.assign(this.psprite, sprite, { state: index === null || !this.ready ? null : this.ready.info.states[index] ?? null });
+		this.refire = state.refire;
+		this.zoomFactor = state.zoomFactor;
+		this.bob = state.bob;
+		this.tics = state.tics;
+		this.random.state = state.random;
+		this.readyFlags = state.readyFlags;
+		this.switchWindow = state.switchWindow;
+		this.firingAlt = state.firingAlt;
+		this.lastAttack = state.lastAttack;
+		this.input = { ...state.input };
+		this.previousInput = { ...state.previousInput };
 	}
 
 	give(className: string): HeldWeapon

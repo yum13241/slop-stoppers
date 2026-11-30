@@ -114,6 +114,16 @@ export function moveParams(info: ClassInfo): MoveParams
 	};
 }
 
+/** Everything tick() reads and writes, so the client can rewind to the server's state and replay. */
+export interface MoverState
+{
+	position: Vec3;
+	velocity: Vec3;
+	onGround: boolean;
+	jumpLatched: boolean;
+	lastWish: boolean;
+}
+
 export class PlayerMover
 {
 	/** Feet, center of the box. */
@@ -128,6 +138,20 @@ export class PlayerMover
 
 	constructor(public params: MoveParams)
 	{
+	}
+
+	save(): MoverState
+	{
+		return { position: { ...this.position }, velocity: { ...this.velocity }, onGround: this.onGround, jumpLatched: this.jumpLatched, lastWish: this.lastWish };
+	}
+
+	load(state: MoverState): void
+	{
+		Object.assign(this.position, state.position);
+		Object.assign(this.velocity, state.velocity);
+		this.onGround = state.onGround;
+		this.jumpLatched = state.jumpLatched;
+		this.lastWish = state.lastWish;
 	}
 
 	get horizontalSpeed(): number
