@@ -11,8 +11,8 @@
 		{ "out": "weapons/1911.glb", "pack": "fpsguns", "file": "FBX/Pistol.fbx", "length": 0.22, "rotate": [0, 90, 0] },
 		{ "out": "weapons/awm.glb", "pack": "fpsguns", "file": "FBX/SniperRifle.fbx", "length": 1.15, "rotate": [0, 0, 0] },
 		{ "out": "weapons/sks.glb", "pack": "fpsguns", "file": "FBX/Rifle.fbx", "length": 1.1, "rotate": [0, 0, 0] },
-		{ "out": "weapons/ak47.glb", "pack": "ugp", "file": "FBX/AssaultRifle_1.fbx", "length": 0.88, "rotate": [0, 90, 0] },
-		{ "out": "weapons/doubleshotgun.glb", "pack": "ugp", "file": "FBX/Shotgun_SawedOff.fbx", "length": 0.55, "rotate": [0, 90, 0] },
+		{ "out": "weapons/akm.glb", "pack": "ugp", "file": "FBX/AssaultRifle_1.fbx", "length": 0.88, "rotate": [0, 90, 0] },
+		{ "out": "weapons/izh43.glb", "pack": "ugp", "file": "FBX/Shotgun_SawedOff.fbx", "length": 0.55, "rotate": [0, 90, 0] },
 		{ "out": "weapons/mp40.glb", "pack": "ugp", "file": "FBX/SubmachineGun_3.fbx", "length": 0.63, "rotate": [0, 90, 0] },
 		{ "out": "weapons/famas.glb", "pack": "ugp", "file": "FBX/Bullpup_1.fbx", "length": 0.76, "rotate": [0, 90, 0] }
 	],

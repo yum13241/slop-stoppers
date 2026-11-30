@@ -29,7 +29,7 @@ Ammo SS_BoltRounds
 	Ammo.BackpackAmount 5
 }
 
-Ammo SS_MarksmanRounds
+Ammo SS_SKSRounds
 {
 	Inventory.Amount 10
 	Inventory.MaxAmount 50

@@ -97,7 +97,7 @@ function fixMaterials(root, linearColors)
 	});
 }
 
-// FBX meshes come split into dozens of runs of faces per material (87 on the K89), and every run
+// FBX meshes come split into dozens of runs of faces per material (87 on the AWM), and every run
 // is a draw call. Sorting faces by material leaves one run per material.
 function mergeMaterialGroups(root)
 {

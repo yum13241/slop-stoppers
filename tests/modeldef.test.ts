@@ -10,32 +10,32 @@ describe("modeldef", () =>
 		const file = parseModelDef(`
 Material "Wood" Color "B5703A"
 
-Model K89
+Model AWM
 {
 	Path "models/weapons/"
-	Model 0 "k89.glb"
+	Model 0 "awm.glb"
 	Scale 0.5 0.5 0.5
 	Offset 0.1 -0.1 -0.4
 	CenterOffset 0 -0.2 -0.35
 	Material "Wood" Color "112233"
 
-	Frame K89 A 0 ""
-	Frame K89Bolt BCD 0 "FireWOBullet" 5 Speed 1.1
-	Frame K89Scope A -1
+	Frame AWM A 0 ""
+	Frame AWMBolt BCD 0 "FireWOBullet" 5 Speed 1.1
+	Frame AWMScope A -1
 }
 `, "m.txt");
 
 		expect(file.materials.get("Wood")).toBe(0xb5703a);
-		const [k89] = file.models;
-		expect(k89!.path).toBe("models/weapons");
-		expect(k89!.materials.get("Wood")).toBe(0x112233);
-		expect(k89!.offset).toEqual([0.1, -0.1, -0.4]);
-		expect(k89!.centerOffset).toEqual([0, -0.2, -0.35]);
+		const [awm] = file.models;
+		expect(awm!.path).toBe("models/weapons");
+		expect(awm!.materials.get("Wood")).toBe(0x112233);
+		expect(awm!.offset).toEqual([0.1, -0.1, -0.4]);
+		expect(awm!.centerOffset).toEqual([0, -0.2, -0.35]);
 
-		const bolt = findBinding(file.models, "k89", "k89bolt", "c");
+		const bolt = findBinding(file.models, "awm", "awmbolt", "c");
 		expect(bolt?.binding).toMatchObject({ modelIndex: 0, clip: "FireWOBullet", startTic: 5, speed: 1.1 });
-		expect(findBinding(file.models, "K89", "K89Scope", "A")?.binding.modelIndex).toBe(-1);
-		expect(findBinding(file.models, "K89", "K89", "B")).toBeNull();
+		expect(findBinding(file.models, "AWM", "AWMScope", "A")?.binding.modelIndex).toBe(-1);
+		expect(findBinding(file.models, "AWM", "AWM", "B")).toBeNull();
 	});
 
 	it("rejects a Frame that names a model index with no Model line", () =>
@@ -43,9 +43,15 @@ Model K89
 		expect(() => parseModelDef('Model X\n{\n\tFrame X A 1 ""\n}', "m.txt")).toThrow(/m\.txt:3:.*model index 1/);
 	});
 
+	it("takes an all-digit sprite name", () =>
+	{
+		const file = parseModelDef('Model X\n{\n\tModel 0 "x.glb"\n\tFrame 1911 A 0 ""\n}', "m.txt");
+		expect(findBinding(file.models, "X", "1911", "A")?.binding.modelIndex).toBe(0);
+	});
+
 	it("loads the game's modeldef.txt", () =>
 	{
 		const file = parseModelDef(readFileSync(join(__dirname, "../public/game/modeldef.txt"), "utf8"), "modeldef.txt");
-		expect(file.models.map((m) => m.className)).toEqual(["SS_1911", "SS_AWM", "SS_DoubleShotgun", "SS_AK47", "SS_MP40", "SS_FAMAS", "SS_SKS"]);
+		expect(file.models.map((m) => m.className)).toEqual(["SS_1911", "SS_AWM", "SS_IZH43", "SS_AKM", "SS_MP40", "SS_FAMAS", "SS_SKS"]);
 	});
 });

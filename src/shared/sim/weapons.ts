@@ -417,7 +417,7 @@ const num = (value: Value | undefined, fallback: number) => (value === undefined
 /**
  * Weapon.Falloff near, far, fraction: the damage multiplier is 1 up to `near` meters and blends to
  * `fraction` at `far`, staying there beyond. A fraction under 1 is ordinary falloff; over 1 it's
- * reverse falloff, where damage climbs with distance (the K89).
+ * reverse falloff, where damage climbs with distance (the AWM).
  */
 export function damageScale(weapon: ClassInfo, distance: number): number
 {

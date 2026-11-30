@@ -94,6 +94,14 @@ Weapon BetterGun : Gun
 		expect(gun.flags.get("noalert")).toBe(true);
 	});
 
+	it("takes an all-digit sprite name, which DECORATE's 4-character names never needed", () =>
+	{
+		const { classes, warnings } = compile("Weapon Pistol\n{\n\tStates\n\t{\n\t\tReady:\n\t\t\t1911 A 1 A_WeaponReady\n\t\t\tLoop\n\t}\n}");
+		expect(warnings).toEqual([]);
+		const pistol = classes.get("pistol")!;
+		expect(pistol.states[findState(pistol, "Ready")!]!.sprite).toBe("1911");
+	});
+
 	it("inherits labels and resolves Super:: against the parent", () =>
 	{
 		const { classes } = compile(source);
@@ -133,7 +141,7 @@ describe("real files", () =>
 		const defs = await loadDecorate("decorate.txt", async (path) => readFileSync(join(root, path), "utf8"));
 		const { classes, warnings } = compileClasses(defs, { knownActions: KNOWN_WEAPON_ACTIONS, constants: WEAPON_CONSTANTS });
 		expect(warnings).toEqual([]);
-		for (const name of ["ss_1911", "ss_awm", "ss_doubleshotgun", "ss_ak47", "ss_mp40", "ss_famas", "ss_sks"])
+		for (const name of ["ss_1911", "ss_awm", "ss_izh43", "ss_akm", "ss_mp40", "ss_famas", "ss_sks"])
 		{
 			const weapon = classes.get(name)!;
 			for (const label of ["Select", "Deselect", "Ready", "Fire"])

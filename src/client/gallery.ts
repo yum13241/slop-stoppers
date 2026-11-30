@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { ModelLibrary, type ModelInstance } from "./models";
 import { loadGameDefs, materialOverrides } from "./defs-loader";
 
-const weapons = ["1911", "awm", "sks", "ak47", "doubleshotgun", "mp40", "famas"];
+const weapons = ["1911", "awm", "sks", "akm", "izh43", "mp40", "famas"];
 const characters = "abcdefghijklmnopqr".split("").map((c) => `character-${c}`);
 
 export async function startGallery(): Promise<void>

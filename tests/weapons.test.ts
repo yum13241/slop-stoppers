@@ -55,7 +55,7 @@ describe("weapon sim", () =>
 		expect(user.psprite.y).toBe(WEAPON_TOP);
 	});
 
-	it("makes the first M1984 shot exact and spreads the follow-ups by up to 3 degrees", () =>
+	it("makes the first 1911 shot exact and spreads the follow-ups by up to 3 degrees", () =>
 	{
 		const user = armed("SS_1911");
 		const shots = hitscans(run(user, firing, 60));
@@ -66,13 +66,13 @@ describe("weapon sim", () =>
 		expect(later.every((b) => Math.abs(b.yaw) <= 3 && Math.abs(b.pitch) <= 1.5)).toBe(true);
 	});
 
-	it("fires the MP04 every 2 tics", () =>
+	it("fires the MP40 every 2 tics", () =>
 	{
 		const user = armed("SS_MP40");
 		expect(hitscans(run(user, firing, 35)).length).toBeGreaterThanOrEqual(16);
 	});
 
-	it("commits the K89 through its bolt: a switch waits until Ready", () =>
+	it("commits the AWM through its bolt: a switch waits until Ready", () =>
 	{
 		const user = armed("SS_AWM", "SS_1911");
 		run(user, firing, 1);
@@ -85,9 +85,9 @@ describe("weapon sim", () =>
 		expect(user.ready!.info.name).toBe("SS_1911");
 	});
 
-	it("lets the Sawn-off switch away mid-cycle and owes the cycle when it comes back", () =>
+	it("lets the IZH43 switch away mid-cycle and owes the cycle when it comes back", () =>
 	{
-		const user = armed("SS_DoubleShotgun", "SS_1911");
+		const user = armed("SS_IZH43", "SS_1911");
 		const shot = hitscans(run(user, firing, 3));
 		expect(shot).toHaveLength(1);
 		expect(shot[0]!.bullets).toHaveLength(20);
@@ -100,22 +100,22 @@ describe("weapon sim", () =>
 		run(user, idle, RAISE_TICS * 2 + 4);
 		expect(user.ready!.info.name).toBe("SS_1911");
 
-		user.select("SS_DoubleShotgun");
+		user.select("SS_IZH43");
 		run(user, idle, RAISE_TICS * 2 + 4);
-		expect(user.ready!.info.name).toBe("SS_DoubleShotgun");
-		expect(user.weapons.get("ss_doubleshotgun")!.unchambered).toBe(true);
+		expect(user.ready!.info.name).toBe("SS_IZH43");
+		expect(user.weapons.get("ss_izh43")!.unchambered).toBe(true);
 		// Firing right away does nothing until the owed cycle finishes.
 		expect(hitscans(run(user, firing, 3))).toHaveLength(0);
 		run(user, idle, 30);
-		expect(user.weapons.get("ss_doubleshotgun")!.unchambered).toBe(false);
+		expect(user.weapons.get("ss_izh43")!.unchambered).toBe(false);
 		expect(hitscans(run(user, firing, 3))).toHaveLength(1);
 	});
 
 	// A_ReFire jumps the moment its state is entered (as in Doom), so the last 6 tics only pass when
 	// you let go: held, Doom 64 refires every 41 of its 30 Hz tics (1.37 s), which is 48 of ours.
-	it("refires the Sawn-off every 48 tics while held, Doom 64's 1.37 s", () =>
+	it("refires the IZH43 every 48 tics while held, Doom 64's 1.37 s", () =>
 	{
-		const user = armed("SS_DoubleShotgun");
+		const user = armed("SS_IZH43");
 		const shotTics: number[] = [];
 		for (let tic = 0; tic < 200; tic++)
 		{
@@ -132,7 +132,7 @@ describe("weapon sim", () =>
 
 	it("alt-fires one barrel at a time, with a quick follow-up before reloading", () =>
 	{
-		const user = armed("SS_DoubleShotgun");
+		const user = armed("SS_IZH43");
 		const first = hitscans(run(user, altFiring, 1).concat(run(user, idle, 2)));
 		expect(first).toHaveLength(1);
 		expect(first[0]!.bullets).toHaveLength(10);
@@ -152,7 +152,7 @@ describe("weapon sim", () =>
 
 	it("fires the last barrel alone on primary, and reloading takes one shell per barrel", () =>
 	{
-		const user = armed("SS_DoubleShotgun");
+		const user = armed("SS_IZH43");
 		const shells = () => user.ammo.get("ss_shells")!;
 		const before = shells();
 		run(user, altFiring, 1);
@@ -167,7 +167,7 @@ describe("weapon sim", () =>
 
 	it("sits empty with no shells instead of firing or reloading forever", () =>
 	{
-		const user = armed("SS_DoubleShotgun");
+		const user = armed("SS_IZH43");
 		user.ammo.set("ss_shells", 0);
 		expect(hitscans(run(user, firing, 3))).toHaveLength(1);
 		run(user, idle, 80);
@@ -180,7 +180,7 @@ describe("weapon sim", () =>
 
 	it("only counts refire for single-bullet weapons, and caps it", () =>
 	{
-		const shotgun = armed("SS_DoubleShotgun");
+		const shotgun = armed("SS_IZH43");
 		run(shotgun, firing, 200);
 		expect(shotgun.refire).toBe(0);
 
@@ -190,7 +190,7 @@ describe("weapon sim", () =>
 		expect(smg.refire).toBe(255);
 	});
 
-	it("zeroes K89 spread while zoomed", () =>
+	it("zeroes AWM spread while zoomed", () =>
 	{
 		const user = armed("SS_AWM");
 		run(user, { fire: false, altFire: true, zoom: false }, 1);
@@ -212,10 +212,10 @@ describe("weapon sim", () =>
 
 describe("damage over distance", () =>
 {
-	it("gives the K89 reverse falloff: no one-shot up close, one-shot from about 21 m, flat past 28", () =>
+	it("gives the AWM reverse falloff: no one-shot up close, one-shot from about 21 m, flat past 28", () =>
 	{
-		const k89 = classes.get("ss_awm")!;
-		const damage = (meters: number) => 75 * damageScale(k89, meters);
+		const awm = classes.get("ss_awm")!;
+		const damage = (meters: number) => 75 * damageScale(awm, meters);
 		expect(damage(5)).toBe(75);
 		expect(damage(20)).toBeLessThan(100);
 		expect(damage(22)).toBeGreaterThan(100);
@@ -246,7 +246,7 @@ describe("bobbing", () =>
 {
 	it("only bobs on tics where A_WeaponReady ran", () =>
 	{
-		const user = armed("SS_AK47");
+		const user = armed("SS_AKM");
 		run(user, idle, 1);
 		expect(user.bob).toBe(true);
 		run(user, firing, 3);

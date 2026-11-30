@@ -295,3 +295,10 @@ export function describe(token: Token): string
 		default: return `'${token.text}'`;
 	}
 }
+
+// DECORATE wants 4-character sprite names, so it never has to read "1911" as one. We have no such
+// limit, so a state (or MODELDEF Frame) line may start with a plain number, which can only be a sprite name there.
+export function isDigitName(token: Token): boolean
+{
+	return token.kind === "number" && /^[0-9]+$/.test(token.text);
+}

@@ -1,6 +1,6 @@
 // The Chaingun's job: first shot exact, then up to 3.5 degrees.
 
-Weapon SS_AK47 : SS_Weapon
+Weapon SS_AKM : SS_Weapon
 {
 	Tag "MKA"
 	Weapon.AmmoType "SS_RifleRounds"
@@ -9,21 +9,21 @@ Weapon SS_AK47 : SS_Weapon
 	States
 	{
 		Select:
-			MKA A 1 A_Raise
+			AKM A 1 A_Raise
 			Wait
 
 		Deselect:
-			MKA A 1 A_Lower
+			AKM A 1 A_Lower
 			Wait
 
 		Ready:
-			MKA A 1 A_WeaponReady
+			AKM A 1 A_WeaponReady
 			Loop
 
 		Fire:
-			MKAFire A 2 { A_FireBullets(3.5, 2, 1, 12); A_WeaponOffset(0, 36); }
-			MKA A 1 A_WeaponOffset(0, 32)
-			MKA A 1 A_ReFire
+			AKMFire A 2 { A_FireBullets(3.5, 2, 1, 12); A_WeaponOffset(0, 36); }
+			AKM A 1 A_WeaponOffset(0, 32)
+			AKM A 1 A_ReFire
 			Goto Ready
 	}
 }

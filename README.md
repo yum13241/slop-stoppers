@@ -47,7 +47,8 @@ npm run worker:dev # build, then Worker + room Durable Object locally (serves di
 
 It reads like GZDoom's DECORATE, with these differences:
 
-- Sprite names can be any length: `K89Bolt BCD 3`. `#### #` works with or without quotes.
+- Sprite names can be any length, or all digits: `AWMBolt BCD 3`, `1911 A 1`. `#### #` works with or
+  without quotes.
 - Class headers can start with the kind: `Weapon SS_AWM : SS_Weapon`, `Ammo Shells`. `Actor` works too.
 - Tics run at 35 per second, like Doom.
 - `A_FireBullets(h, v, count, damage)`: the damage is exactly what you write. Add
@@ -69,7 +70,7 @@ It reads like GZDoom's DECORATE, with these differences:
 - Bullets stop at Doom's `MISSILERANGE`, 2048 units (64 m). `Weapon.Range` changes it per weapon;
   `A_FireBullets`' 7th argument changes it per shot, like GZDoom.
 - New: `Weapon.Falloff near, far, fraction` (meters): full damage up to `near`, blending to
-  `fraction` × damage at `far`. A fraction over 1 is reverse falloff (the K89's damage climbs).
+  `fraction` × damage at `far`. A fraction over 1 is reverse falloff (the AWM's damage climbs).
 - Right-click runs `AltFire`; on weapons without one it runs `Zoom` (with `WRF_ALLOWZOOM`).
 - From ZScript: trailing `;`, `Default { }`, `States(Weapon)`, and `{ A_One(); A_Two(); }` blocks
   (plain calls only).
@@ -103,9 +104,9 @@ Model SS_AWM                            // class name; several blocks per class 
 	Scale 0.5 0.5 0.5
 	Offset 0 -0.12 -0.44                // meters: right, up, toward camera (held to the side)
 	CenterOffset 0 -0.17 -0.42          // used instead when the gun is centered
-	Frame K89 A 0 ""                    // "" = rest pose
-	Frame K89Fire AB 0 "FireWOBullet" 0 Speed 1.1
-	Frame K89Scope A -1                 // -1 = no model
+	Frame AWM A 0 ""                    // "" = rest pose
+	Frame AWMFire AB 0 "FireWOBullet" 0 Speed 1.1
+	Frame AWMScope A -1                 // -1 = no model
 }
 ```
 

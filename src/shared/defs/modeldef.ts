@@ -2,7 +2,7 @@
 // Like GZDoom, a class may have several Model blocks (say, one for the first-person view and
 // one for the pickup), each with its own placement. Our additions: Material colors, clip-based
 // Frame lines, and Frame <sprite> <frames> -1 to hide the model and fall back to sprites.
-import { DefsError, TokenStream, tokenize } from "./lexer";
+import { DefsError, isDigitName, TokenStream, tokenize } from "./lexer";
 
 export interface FrameBinding
 {
@@ -206,7 +206,7 @@ function parseFrame(stream: TokenStream, def: ModelDef, byIndex: boolean): void
 {
 	const line = stream.previous().line;
 	const spriteToken = stream.next();
-	if (spriteToken.kind !== "ident" && spriteToken.kind !== "string")
+	if (spriteToken.kind !== "ident" && spriteToken.kind !== "string" && !isDigitName(spriteToken))
 		stream.fail(`expected a sprite name but found '${spriteToken.text}'`, spriteToken);
 	const framesToken = stream.next();
 	if (framesToken.kind !== "ident" && framesToken.kind !== "string")

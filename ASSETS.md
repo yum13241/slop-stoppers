@@ -6,8 +6,8 @@ which `npm run assets` regenerates.
 
 | Folder | Source | Author | License |
 |---|---|---|---|
-| `public/game/models/weapons/m1984.glb`, `k89.glb`, `marksman.glb` | Animated FPS Guns (Jun 2018) | Quaternius | CC0 1.0 |
-| `public/game/models/weapons/mka.glb`, `sawnoff.glb`, `mp04.glb`, `trident.glb` | Ultimate Gun Pack (Jul 2019) | Quaternius | CC0 1.0 |
+| `public/game/models/weapons/1911.glb`, `awm.glb`, `sks.glb` | Animated FPS Guns (Jun 2018) | Quaternius | CC0 1.0 |
+| `public/game/models/weapons/akm.glb`, `izh43.glb`, `mp40.glb`, `famas.glb` | Ultimate Gun Pack (Jul 2019) | Quaternius | CC0 1.0 |
 | `public/game/models/pickups/` | Blaster Kit 2.1 | Kenney | CC0 1.0 |
 | `public/game/models/players/` | Blocky Characters 2.0 | Kenney | CC0 1.0 |
 

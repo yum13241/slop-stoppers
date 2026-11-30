@@ -10,7 +10,7 @@ import { ModelInstance, ModelLibrary } from "./models";
 import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
 import { Viewmodel } from "./viewmodel";
 
-const ROSTER = ["SS_1911", "SS_AK47", "SS_DoubleShotgun", "SS_MP40", "SS_FAMAS", "SS_SKS", "SS_AWM"];
+const ROSTER = ["SS_1911", "SS_AKM", "SS_IZH43", "SS_MP40", "SS_FAMAS", "SS_SKS", "SS_AWM"];
 const BASE_FOV = 74;
 const TIC = 1 / TICRATE;
 

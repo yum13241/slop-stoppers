@@ -1,10 +1,10 @@
 // Parser for our DECORATE dialect. Differences from GZDoom's DECORATE, on purpose:
-//  - sprite names can be any length ("K89Bolt"), "####"/"#" work with or without quotes
+//  - sprite names can be any length ("AWMBolt") or all digits ("1911"), "####"/"#" work with or without quotes
 //  - class headers can start with the kind ("Weapon SS_AWM : SS_Weapon"), not only "Actor"
 //  - ZScript conveniences that cost nothing to accept: trailing semicolons, Default { },
 //    States(Weapon), and { A_One(); A_Two(); } action blocks
 import { Expr, parseArgs, parseExpr } from "./expr";
-import { DefsError, Token, TokenStream, tokenize } from "./lexer";
+import { DefsError, isDigitName, Token, TokenStream, tokenize } from "./lexer";
 
 export interface ActionCall
 {
@@ -278,7 +278,7 @@ function parseControl(stream: TokenStream): StateItem
 
 function frameText(token: Token, stream: TokenStream, what: string): string
 {
-	if (token.kind === "ident" || token.kind === "string")
+	if (token.kind === "ident" || token.kind === "string" || isDigitName(token))
 		return token.text;
 	stream.fail(`expected ${what} but found '${token.text}'`, token);
 }

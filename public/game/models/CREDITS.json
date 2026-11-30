@@ -18,13 +18,13 @@
 		"license": "CC0-1.0"
 	},
 	{
-		"out": "weapons/ak47.glb",
+		"out": "weapons/akm.glb",
 		"source": "Ultimate Gun Pack - July 2019/FBX/AssaultRifle_1.fbx",
 		"author": "Quaternius",
 		"license": "CC0-1.0"
 	},
 	{
-		"out": "weapons/doubleshotgun.glb",
+		"out": "weapons/izh43.glb",
 		"source": "Ultimate Gun Pack - July 2019/FBX/Shotgun_SawedOff.fbx",
 		"author": "Quaternius",
 		"license": "CC0-1.0"
