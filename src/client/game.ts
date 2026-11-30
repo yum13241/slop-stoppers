@@ -1,0 +1,705 @@
+// The game client, on the firing-range arena: ?room=CODE joins a room, anything else plays offline
+// against a GameServer running in the page (with the practice dummies), through the same netcode.
+//
+// Your own movement and gun are predicted: every tic runs your input locally right away and sends
+// it to the server, which runs the same step when it arrives. Each snapshot says which input the
+// server got to and what your state was then; if that differs from what this client had at that
+// input, it loads the server's state and replays the inputs the server hasn't seen yet. Everyone
+// else is drawn a few tics in the past, between snapshots (see remotes.ts).
+import * as THREE from "three";
+import { ClassInfo } from "../shared/defs/compile";
+import { rangeArena, Arena } from "../shared/game/arena";
+import { LOADOUT, PlayerSim, playerClasses, predictionMatches, sanitizeInput } from "../shared/game/player";
+import { traceBullets } from "../shared/game/trace";
+import { GameEvent, NetInput, PlayerSnapshot, PredictedState, RoomRules, ServerMessage } from "../shared/net/protocol";
+import { UNITS_PER_METER } from "../shared/sim/movement";
+import { TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
+import { SoundPlayer } from "./audio";
+import { GameDefs, loadGameDefs } from "./defs-loader";
+import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
+import { ModelLibrary } from "./models";
+import { Connection, LoopbackConnection, SocketConnection } from "./net";
+import { RemotePlayers } from "./remotes";
+import { Viewmodel } from "./viewmodel";
+
+const BASE_FOV = 74;
+const TIC = 1 / TICRATE;
+/** Inputs per message: two tics' worth, which halves the messages a room is billed for. */
+const INPUTS_PER_MESSAGE = 2;
+/**
+ * How far behind the newest snapshot everyone else is drawn, in tics: two snapshot gaps, so one
+ * late snapshot doesn't leave nothing to interpolate towards.
+ */
+const INTERPOLATION_TICS = 4;
+const KILLFEED_SECONDS = 6;
+/** Doom's death view: the eye sinks a unit a tic until it's 6 units off the floor. */
+const DEAD_VIEW_HEIGHT = 6 / UNITS_PER_METER;
+/** The server's RESPAWN_DELAY: when the HUD starts saying how to respawn. */
+const RESPAWN_PROMPT_TICS = 35;
+
+export async function startGame(): Promise<void>
+{
+	const canvas = document.getElementById("view") as HTMLCanvasElement;
+	const hud = document.getElementById("hud")!;
+	const labels = document.getElementById("labels")!;
+	document.body.appendChild(document.createElement("div")).id = "crosshair";
+	const hurtOverlay = document.body.appendChild(document.createElement("div"));
+	hurtOverlay.id = "hurt";
+
+	const params = new URLSearchParams(location.search);
+	const renderScale = Number(params.get("scale") ?? 1);
+	const renderer = new THREE.WebGLRenderer({ canvas, antialias: renderScale >= 1, powerPreference: "high-performance" });
+	renderer.setPixelRatio(Math.min(devicePixelRatio, 1) * renderScale);
+	renderer.autoClear = false;
+	renderer.info.autoReset = false;
+
+	const scene = new THREE.Scene();
+	scene.background = new THREE.Color(0x9cc3e4);
+	scene.fog = new THREE.Fog(0x9cc3e4, 60, 160);
+	scene.add(new THREE.HemisphereLight(0xdfefff, 0x5a6048, 1.6));
+	const sun = new THREE.DirectionalLight(0xfff2dd, 1.8);
+	sun.position.set(30, 50, 20);
+	scene.add(sun);
+
+	const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.05, 300);
+	camera.rotation.order = "YXZ";
+	const arena = rangeArena();
+	buildArena(scene, arena);
+
+	const library = new ModelLibrary();
+	let defs = await loadGameDefs();
+	const viewmodel = new Viewmodel(defs, library);
+	const sounds = new SoundPlayer(Number(params.get("volume") ?? 0.5));
+	void sounds.setSounds(defs.sounds);
+	await placeProps(scene, library);
+
+	const bloodParam = params.get("blood");
+	const effects = new Effects(scene, bloodParam && bloodParam in BLOOD_COLORS ? (bloodParam as BloodColor) : "red");
+	const name = params.get("name") ?? "Player";
+	const room = params.get("room");
+	// Only count when you open the room (or play offline). Offline you get the dummies to shoot at.
+	const requestedRules: RoomRules = { selectEmpty: params.has("selectempty"), autoSwitch: params.has("autoswitch"), dummies: room ? params.has("dummies") : !params.has("nodummies") };
+
+	// Your player, as predicted. Created by the server's welcome, started by its first snapshot.
+	let me: PlayerSim | null = null;
+	let myId = -1;
+	let started = false;
+	let health = 100;
+	let myLife = 0;
+	let nextSeq = 0;
+	/** Sent but not yet acked: replayed after a correction. */
+	let unacked: NetInput[] = [];
+	/** What this client predicted right after each unacked input. */
+	const predicted = new Map<number, PredictedState>();
+	let outgoing: NetInput[] = [];
+	let corrections = 0;
+	/**
+	 * Shots that hit a player on your screen, and hits the server confirmed. With lag compensation
+	 * working they match; the HUD shows both so a mismatch is easy to spot.
+	 */
+	/** The last correction's two states, for working out what diverged. */
+	let lastMismatch: unknown = null;
+	let hitsSeen = 0;
+	let hitsConfirmed = 0;
+	let ping = 0;
+	let status = "connecting";
+	/** Snapshot tic minus local clock (in tics), smoothed: turns "now" into the server's tic. */
+	let clockOffset: number | null = null;
+	let latestTick = 0;
+	const killfeed: { text: string; until: number }[] = [];
+	let scoreboard: PlayerSnapshot[] = [];
+
+	const remotes = new RemotePlayers(scene, library, () => myId);
+	/** One object per remote player, so their sounds use their own channels. */
+	const soundSources = new Map<number, object>();
+	let connection = connect(defs.classes);
+
+	function connect(classes: ReadonlyMap<string, ClassInfo>): Connection
+	{
+		const created = room ? new SocketConnection(room) : new LoopbackConnection(classes, requestedRules, Number(params.get("lag") ?? 0));
+		created.onMessage = (message) => receive(message);
+		created.onClose = (reason) => { status = reason; };
+		created.send({ t: "hello", name, rules: requestedRules });
+		return created;
+	}
+
+	function receive(message: ServerMessage): void
+	{
+		switch (message.t)
+		{
+			case "welcome":
+				myId = message.id;
+				me = new PlayerSim(defs.classes, message.rules, message.seed);
+				started = false;
+				status = connection.label;
+				break;
+			case "snap":
+				snapshot(message);
+				break;
+			case "pong":
+				ping = performance.now() - message.time;
+				break;
+			case "error":
+				status = message.message;
+				break;
+		}
+	}
+
+	function snapshot(snap: Extract<ServerMessage, { t: "snap" }>): void
+	{
+		if (!me)
+			return;
+		const arrival = performance.now() / 1000 / TIC;
+		const offset = snap.tick - arrival;
+		// Smoothed, but a big jump (a stall, a tab switch) resets it.
+		clockOffset = clockOffset === null || Math.abs(offset - clockOffset) > 10 ? offset : clockOffset + (offset - clockOffset) * 0.05;
+		latestTick = snap.tick;
+		remotes.push(snap.tick, snap.players);
+		scoreboard = snap.players;
+		health = snap.you.health;
+		for (const event of snap.events)
+			gameEvent(event);
+
+		const mine = snap.players.find((p) => p.id === myId);
+		if (!started)
+		{
+			me.load(snap.you);
+			started = true;
+			if (mine)
+				respawned(mine, snap.you.spawnYaw);
+			return;
+		}
+
+		unacked = unacked.filter((input) => input.seq > snap.ack);
+		const guess = predicted.get(snap.ack);
+		for (const seq of predicted.keys())
+		{
+			if (seq <= snap.ack)
+				predicted.delete(seq);
+		}
+		if (!guess || !predictionMatches(guess, snap.you))
+		{
+			// The server disagrees (a hit we couldn't predict, a dropped input, a respawn): take its
+			// word and replay what it hasn't seen. Effects of the replay were already shown.
+			// Dying and respawning are the server's call, not a misprediction; anything else counts.
+			if (guess && guess.alive === snap.you.alive)
+			{
+				corrections++;
+				lastMismatch = { ack: snap.ack, predicted: guess, server: snap.you };
+			}
+			me.load(snap.you);
+			for (const input of unacked)
+			{
+				me.step(input, arena.solids);
+				predicted.set(input.seq, me.save());
+			}
+			me.weapon.entered.length = 0;
+			eyeCurrent.copy(eyeOf(me));
+		}
+		// After the state is loaded, so the camera jumps to the spawn spot instead of sliding there.
+		if (mine && mine.life !== myLife)
+			respawned(mine, snap.you.spawnYaw);
+	}
+
+	function respawned(mine: PlayerSnapshot, spawnYaw: number): void
+	{
+		myLife = mine.life;
+		player.yaw = spawnYaw;
+		player.pitch = 0;
+		if (me)
+			eyePrevious.copy(eyeCurrent.copy(eyeOf(me)));
+	}
+
+	/** The server tic everyone else is drawn at right now. */
+	function renderTick(): number
+	{
+		if (clockOffset === null)
+			return 0;
+		return Math.min(latestTick, performance.now() / 1000 / TIC + clockOffset) - INTERPOLATION_TICS;
+	}
+
+	function nameOf(id: number): string
+	{
+		return id === myId ? "you" : scoreboard.find((p) => p.id === id)?.name ?? `#${id}`;
+	}
+
+	function gameEvent(event: GameEvent): void
+	{
+		const now = performance.now() / 1000;
+		switch (event.e)
+		{
+			case "sound":
+			{
+				const at = remotes.positionOf(event.p);
+				if (!soundSources.has(event.p))
+					soundSources.set(event.p, {});
+				sounds.play(event.name, { source: soundSources.get(event.p), channel: event.channel, flags: event.flags, volume: event.volume, attenuation: event.attenuation, pitch: event.pitch, position: at?.clone().setY(at.y + 1.5) });
+				break;
+			}
+			case "impacts":
+			{
+				const from = new THREE.Vector3(...event.from);
+				for (let i = 0; i + 2 < event.points.length; i += 3)
+					effects.gunshot(new THREE.Vector3(event.points[i], event.points[i + 1], event.points[i + 2]), from, event.damage);
+				sounds.play("bullet/impact", { position: new THREE.Vector3(event.points[0], event.points[1], event.points[2]) });
+				break;
+			}
+			case "hit":
+			{
+				const at = new THREE.Vector3(...event.at);
+				effects.blood(at, new THREE.Vector3(...event.from), event.damage);
+				sounds.play("bullet/flesh", { position: at });
+				remotes.hurt(event.victim);
+				if (event.p === myId && event.victim !== myId)
+				{
+					hitsConfirmed++;
+					showDamage(labels, camera, at, event.damage);
+				}
+				if (event.victim === myId)
+					hurtOverlay.style.opacity = String(Math.min(0.6, 0.15 + event.damage / 150));
+				break;
+			}
+			case "kill":
+				killfeed.push({ text: `${nameOf(event.killer)} [${tagOf(defs.classes, event.weapon)}] ${nameOf(event.victim)}`, until: now + KILLFEED_SECONDS });
+				break;
+			case "join":
+				killfeed.push({ text: `${event.name} joined`, until: now + KILLFEED_SECONDS });
+				break;
+			case "leave":
+				killfeed.push({ text: `${event.name} left`, until: now + KILLFEED_SECONDS });
+				break;
+		}
+	}
+
+	// Input
+	const keys = new Set<string>();
+	const buttons = { fire: false, alt: false, zoom: false, reload: false };
+	// A click can be shorter than a tic (28 ms); remember it until the sim has seen it once.
+	const pressed = { fire: false, alt: false, zoom: false, reload: false };
+	const player = { yaw: 0, pitch: 0 };
+	let moveClass = 0;
+	let selectRequest: string | undefined;
+	let showScores = false;
+
+	addEventListener("keydown", (e) =>
+	{
+		keys.add(e.code);
+		const digit = Number(e.key);
+		if (digit >= 1 && digit <= LOADOUT.length)
+			selectWeapon(LOADOUT[digit - 1]!);
+		if (e.code === "KeyZ")
+			buttons.zoom = pressed.zoom = true;
+		if (e.code === "KeyR")
+			buttons.reload = pressed.reload = true;
+		if (e.code === "Tab")
+		{
+			e.preventDefault();
+			showScores = true;
+		}
+		// F5 is "refresh" anyway; offline it restarts the game with the edited weapon files.
+		if (e.code === "F5")
+		{
+			e.preventDefault();
+			void reloadDefs();
+		}
+		if (e.code === "KeyM" && me)
+			moveClass = (moveClass + 1) % me.moveParams.length;
+		if (e.code === "KeyB")
+		{
+			const colors = Object.keys(BLOOD_COLORS) as BloodColor[];
+			effects.bloodColor = colors[(colors.indexOf(effects.bloodColor) + 1) % colors.length]!;
+		}
+		if (e.code === "KeyH")
+			viewmodel.hand = viewmodel.hand === "center" ? "right" : viewmodel.hand === "right" ? "left" : "center";
+	});
+	addEventListener("keyup", (e) =>
+	{
+		keys.delete(e.code);
+		if (e.code === "KeyZ")
+			buttons.zoom = false;
+		if (e.code === "KeyR")
+			buttons.reload = false;
+		if (e.code === "Tab")
+			showScores = false;
+	});
+	addEventListener("mousedown", (e) =>
+	{
+		// A click that grabs the mouse is only that; it shouldn't also fire.
+		if (document.pointerLockElement !== canvas)
+		{
+			if (e.target === canvas)
+				canvas.requestPointerLock?.();
+			return;
+		}
+		if (e.button === 0)
+			buttons.fire = pressed.fire = true;
+		if (e.button === 2)
+			buttons.alt = pressed.alt = true;
+	});
+	addEventListener("mouseup", (e) =>
+	{
+		if (e.button === 0)
+			buttons.fire = false;
+		if (e.button === 2)
+			buttons.alt = false;
+	});
+	addEventListener("contextmenu", (e) => e.preventDefault());
+	// Losing the mouse (Esc, alt-tab) mid-click never delivers the mouseup, so let go of everything.
+	document.addEventListener("pointerlockchange", () =>
+	{
+		if (document.pointerLockElement === canvas)
+			return;
+		buttons.fire = buttons.alt = buttons.zoom = buttons.reload = false;
+		pressed.fire = pressed.alt = pressed.zoom = pressed.reload = false;
+		keys.clear();
+	});
+	addEventListener("wheel", (e) => cycleWeapon(e.deltaY > 0 ? 1 : -1));
+	addEventListener("mousemove", (e) =>
+	{
+		if (document.pointerLockElement !== canvas)
+			return;
+		const sensitivity = 0.0022 / (me?.weapon.zoomFactor ?? 1);
+		player.yaw -= e.movementX * sensitivity;
+		player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sensitivity, -1.5, 1.5);
+	});
+
+	function selectWeapon(className: string): void
+	{
+		if (me?.weapon.canSelect(className))
+			selectRequest = className;
+	}
+
+	/** The wheel steps over weapons you can't select (empty ones, unless the room allows it). */
+	function cycleWeapon(step: number): void
+	{
+		if (!me)
+			return;
+		const current = selectRequest ?? (me.weapon.pending ?? me.weapon.ready)?.info.name;
+		const from = current ? LOADOUT.indexOf(current) : 0;
+		for (let i = 1; i < LOADOUT.length; i++)
+		{
+			const candidate = LOADOUT[(from + step * i + LOADOUT.length * i) % LOADOUT.length]!;
+			if (me.weapon.canSelect(candidate))
+			{
+				selectRequest = candidate;
+				return;
+			}
+		}
+	}
+
+	async function reloadDefs(): Promise<void>
+	{
+		if (room)
+		{
+			// The room's weapons come from the deployment; editing local files would only desync you.
+			killfeed.push({ text: "F5 reloads weapon files offline only; rooms use the deployed ones", until: performance.now() / 1000 + KILLFEED_SECONDS });
+			return;
+		}
+		try
+		{
+			defs = await loadGameDefs();
+			library.clear();
+			viewmodel.setDefs(defs);
+			void sounds.setSounds(defs.sounds);
+			connection.close();
+			me = null;
+			started = false;
+			nextSeq = 0;
+			unacked = [];
+			outgoing = [];
+			predicted.clear();
+			connection = connect(defs.classes);
+			killfeed.push({ text: `reloaded weapon files and models (${defs.warnings.length} warnings)`, until: performance.now() / 1000 + KILLFEED_SECONDS });
+		}
+		catch (error)
+		{
+			killfeed.push({ text: `reload failed: ${(error as Error).message}`, until: performance.now() / 1000 + KILLFEED_SECONDS });
+			console.error(error);
+		}
+	}
+
+	// Scripted control for automated tests and screenshots.
+	(window as unknown as Record<string, unknown>).__range = {
+		select: (className: string) => selectWeapon(className),
+		fire: (on: boolean) => { buttons.fire = on; pressed.fire ||= on; },
+		alt: (on: boolean) => { buttons.alt = on; pressed.alt ||= on; },
+		zoom: (on: boolean) => { buttons.zoom = on; pressed.zoom ||= on; },
+		reload: (on: boolean) => { buttons.reload = on; pressed.reload ||= on; },
+		key: (code: string, on: boolean) => { if (on) keys.add(code); else keys.delete(code); },
+		look: (yaw: number, pitch: number) => { player.yaw = yaw; player.pitch = pitch; },
+		hand: (hand: "center" | "right" | "left") => { viewmodel.hand = hand; },
+		blood: (color: BloodColor) => { effects.bloodColor = color; },
+		effects,
+		viewmodel,
+		sounds,
+		user: () => me?.weapon,
+		drawn: (id: number) => remotes.positionOf(id)?.toArray(),
+		net: () => ({ lastMismatch, hitsSeen, hitsConfirmed, dropped: connection instanceof LoopbackConnection ? connection.server.droppedInputs : null, id: myId, started, ping, corrections, health, unacked: unacked.length, players: scoreboard, status, renderTick: renderTick(), latestTick }),
+		state: () => ({ weapon: me?.weapon.ready?.info.name, sprite: me?.weapon.psprite.sprite, frame: me?.weapon.psprite.frame, y: me?.weapon.psprite.y }),
+	};
+
+	// Positions at the last two tics, so the camera can interpolate between them.
+	const eyeCurrent = new THREE.Vector3(0, 1.6, 8);
+	const eyePrevious = eyeCurrent.clone();
+	const bobState = { phase: 0, amount: 0 };
+	let accumulator = 0;
+	let last = performance.now();
+	let frames = 0, fpsTime = 0, fps = 0;
+	let pingTimer = 0;
+	/** Eye height while dead (meters above the feet), sinking; null while alive. */
+	let deadHeight: number | null = null;
+	let deadTics = 0;
+
+	function eyeOf(sim: PlayerSim): THREE.Vector3
+	{
+		const p = sim.mover.position;
+		return new THREE.Vector3(p.x, p.y + (sim.alive ? sim.params.viewHeight : deadHeight ?? sim.params.viewHeight), p.z);
+	}
+
+	function simTic(): void
+	{
+		if (!me || !started)
+			return;
+		const axis = (plus: string, minus: string) => (keys.has(plus) ? 1 : 0) - (keys.has(minus) ? 1 : 0);
+		const input = sanitizeInput({
+			seq: nextSeq++,
+			forward: axis("KeyW", "KeyS"),
+			side: axis("KeyD", "KeyA"),
+			jump: keys.has("Space"),
+			yaw: player.yaw,
+			pitch: player.pitch,
+			fire: buttons.fire || pressed.fire,
+			alt: buttons.alt || pressed.alt,
+			zoom: buttons.zoom || pressed.zoom,
+			reload: buttons.reload || pressed.reload,
+			select: selectRequest,
+			moveClass,
+			// What the last frame showed, which is also what this tic's own trace uses.
+			viewTick: remotes.drawnTick,
+		});
+		pressed.fire = pressed.alt = pressed.zoom = pressed.reload = false;
+		selectRequest = undefined;
+
+		eyePrevious.copy(eyeCurrent);
+		const events = me.step(input, arena.solids);
+		deadHeight = me.alive ? null : Math.max(DEAD_VIEW_HEIGHT, (deadHeight ?? me.params.viewHeight) - 1 / UNITS_PER_METER);
+		deadTics = me.alive ? 0 : deadTics + 1;
+		predicted.set(input.seq, me.save());
+		unacked.push(input);
+		outgoing.push(input);
+		if (outgoing.length >= INPUTS_PER_MESSAGE)
+		{
+			connection.send({ t: "input", inputs: outgoing });
+			outgoing = [];
+		}
+		eyeCurrent.copy(eyeOf(me));
+		for (const event of events)
+			weaponEvent(event, me);
+		viewmodel.afterTic(me.weapon);
+
+		const speed = me.mover.onGround ? me.mover.horizontalSpeed : 0;
+		const bobTarget = me.weapon.bob ? Math.min(speed / me.params.maxSpeed, 1) : 0;
+		bobState.amount += (bobTarget - bobState.amount) * (bobTarget < bobState.amount ? 0.45 : 0.2);
+		bobState.phase += speed * TIC * 1.6;
+	}
+
+	/** Your own weapon's events: shown at once, without waiting for the server. */
+	function weaponEvent(event: WeaponEvent, sim: PlayerSim): void
+	{
+		switch (event.type)
+		{
+			case "flash":
+				viewmodel.muzzleFlash(event.rounds);
+				break;
+			case "sound":
+				sounds.play(event.name, { source: sim, channel: event.channel, flags: event.flags, volume: event.volume, attenuation: event.attenuation, pitch: event.pitch });
+				break;
+			case "hitscan":
+			{
+				// Wall and floor impacts are drawn right away; hits on players wait for the server.
+				const origin = sim.eye();
+				const targets = remotes.drawnBoxes(sim.params.radius, sim.params.height);
+				const results = traceBullets(origin, sim.yaw, sim.pitch, event.bullets, event.range, arena.solids, targets);
+				const from = new THREE.Vector3(...origin);
+				hitsSeen += new Set(results.flatMap((r) => (r.target === null ? [] : [r.target]))).size;
+				let first: THREE.Vector3 | null = null;
+				results.forEach((result, i) =>
+				{
+					if (!result.hitWorld)
+						return;
+					const end = new THREE.Vector3(...result.end);
+					effects.gunshot(end, from, event.bullets[i]!.damage);
+					first ??= end;
+				});
+				if (first)
+					sounds.play("bullet/impact", { position: first });
+				break;
+			}
+		}
+	}
+
+	renderer.setAnimationLoop(() =>
+	{
+		const now = performance.now();
+		const dt = Math.min((now - last) / 1000, 0.25);
+		last = now;
+		frames++;
+		fpsTime += dt;
+		if (fpsTime >= 0.5)
+		{
+			fps = frames / fpsTime;
+			frames = 0;
+			fpsTime = 0;
+		}
+		pingTimer += dt;
+		if (pingTimer >= 1)
+		{
+			pingTimer = 0;
+			connection.send({ t: "ping", time: now });
+		}
+
+		accumulator += dt;
+		while (accumulator >= TIC)
+		{
+			simTic();
+			accumulator -= TIC;
+		}
+
+		const width = innerWidth, height = innerHeight;
+		const pixelWidth = Math.floor(width * renderer.getPixelRatio());
+		if (canvas.width !== pixelWidth)
+			renderer.setSize(width, height, false);
+
+		const zoom = me?.weapon.zoomFactor ?? 1;
+		camera.position.lerpVectors(eyePrevious, eyeCurrent, accumulator / TIC);
+		camera.rotation.set(player.pitch, player.yaw, 0);
+		const targetFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV) / 2) / zoom));
+		camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 18);
+		camera.aspect = width / height;
+		camera.updateProjectionMatrix();
+		camera.updateMatrixWorld();
+		sounds.updateListener(camera);
+
+		remotes.update(renderTick(), dt, new THREE.Color(effects.bloodHex));
+		effects.update(dt);
+		hurtOverlay.style.opacity = String(Math.max(0, Number(hurtOverlay.style.opacity || 0) - dt * 1.5));
+
+		renderer.info.reset();
+		renderer.clear();
+		renderer.render(scene, camera);
+		if (me?.alive)
+		{
+			viewmodel.camera.aspect = width / height;
+			viewmodel.camera.updateProjectionMatrix();
+			const bob = { x: Math.cos(bobState.phase) * 0.012 * bobState.amount, y: -Math.abs(Math.sin(bobState.phase)) * 0.014 * bobState.amount };
+			viewmodel.update(me.weapon, accumulator / TIC, dt, bob);
+			// The gun gets its own depth so it never clips into walls, like every FPS since Quake.
+			renderer.clearDepth();
+			renderer.render(viewmodel.scene, viewmodel.camera);
+		}
+
+		const nowSeconds = now / 1000;
+		while (killfeed.length > 0 && (killfeed[0]!.until < nowSeconds || killfeed.length > 5))
+			killfeed.shift();
+		hud.textContent = hudText(me, nowSeconds);
+	});
+
+	function hudText(sim: PlayerSim | null, now: number): string
+	{
+		const net = `${status}   ${room ? `ping ${ping.toFixed(0)} ms   ` : ""}corrections ${corrections}   hits ${hitsConfirmed}/${hitsSeen}   ${fps.toFixed(0)} fps   ${renderer.info.render.calls} draw calls`;
+		if (!sim || !started)
+			return `${net}\n\nwaiting for the server...`;
+		const user = sim.weapon;
+		const mine = scoreboard.find((p) => p.id === myId);
+		const lines = [
+			net,
+			`${sim.alive ? `health ${health}` : deadTics >= RESPAWN_PROMPT_TICS ? "you died: fire or jump to respawn" : "you died"}   frags ${mine?.frags ?? 0}   deaths ${mine?.deaths ?? 0}`,
+			`${tagOf(defs.classes, user.ready?.info.name ?? null)}${user.pending ? ` -> ${tagOf(defs.classes, user.pending.info.name)}` : ""}   ${ammoText(user)}   zoom ${user.zoomFactor.toFixed(1)}x`,
+			`${tagOf(defs.classes, playerClasses(defs.classes)[sim.moveClass]?.name ?? null)} movement   ${Math.round(sim.mover.horizontalSpeed * UNITS_PER_METER)} ups${sim.mover.onGround ? "" : "   (air)"}   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
+			"",
+			...killfeed.filter((k) => k.until >= now).map((k) => k.text),
+		];
+		if (showScores)
+		{
+			lines.push("", "name                  frags  deaths");
+			for (const p of [...scoreboard].sort((a, b) => b.frags - a.frags || a.deaths - b.deaths))
+				lines.push(`${(p.id === myId ? `${p.name} (you)` : p.name).padEnd(22)}${String(p.frags).padStart(5)}${String(p.deaths).padStart(8)}`);
+		}
+		lines.push("", "click to look  WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  1-7 weapons  R reload  Tab scores  H hand  B blood  F5 reload weapon files (offline)", ...defs.warnings.slice(0, 4));
+		return lines.join("\n");
+	}
+}
+
+/** "loaded 1/2   reserve 14" for weapons with a clip (barrels, tube or magazine: "clip" is RRWM's word), else the ammo pool. */
+function ammoText(user: WeaponUser): string
+{
+	const held = user.ready;
+	const ammoType = user.property("weapon.ammotype");
+	const pool = ammoType ? user.ammo.get(String(ammoType).toLowerCase()) ?? 0 : "-";
+	if (!held || held.clipCapacity <= 0)
+		return `ammo ${pool}`;
+	return `loaded ${held.clip}/${held.clipCapacity}   reserve ${pool}${held.sequence !== "none" ? ` (${held.sequence})` : ""}`;
+}
+
+/** The in-game name (Tag) of a class, falling back to its name. */
+function tagOf(classes: ReadonlyMap<string, ClassInfo>, className: string | null): string
+{
+	if (!className)
+		return "-";
+	const info = classes.get(className.toLowerCase());
+	return info ? String(info.properties.get("tag")?.[0] ?? info.name) : className;
+}
+
+function buildArena(scene: THREE.Scene, arena: Arena): void
+{
+	const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0x7d8f62 }));
+	ground.rotation.x = -Math.PI / 2;
+	scene.add(ground);
+	const grid = new THREE.GridHelper(120, 60, 0x55603f, 0x6b7a52);
+	grid.position.y = 0.01;
+	scene.add(grid);
+
+	// Plain boxes, so the map side stays as cheap as possible.
+	const light = new THREE.MeshLambertMaterial({ color: 0xb9b1a0 });
+	const dark = new THREE.MeshLambertMaterial({ color: 0x8a8272 });
+	for (const block of arena.blocks)
+	{
+		const mesh = new THREE.Mesh(new THREE.BoxGeometry(block.w, block.h, block.d), block.dark ? dark : light);
+		mesh.position.set(block.x, block.h / 2, block.z);
+		scene.add(mesh);
+	}
+}
+
+async function placeProps(scene: THREE.Scene, library: ModelLibrary): Promise<void>
+{
+	for (const [x, z] of [[-4, 2], [4.5, 1], [8, -12]])
+	{
+		const crate = await library.instantiate("/game/models/pickups/crate.glb");
+		crate.root.position.set(x!, 0, z!);
+		crate.root.scale.setScalar(1.2);
+		scene.add(crate.root);
+	}
+	const grenade = await library.instantiate("/game/models/pickups/grenade.glb");
+	grenade.root.position.set(-3.6, 0.55, 2);
+	scene.add(grenade.root);
+}
+
+function showDamage(container: HTMLElement, camera: THREE.Camera, at: THREE.Vector3, amount: number): void
+{
+	const projected = at.clone().project(camera);
+	if (projected.z > 1)
+		return;
+	const label = container.appendChild(document.createElement("div"));
+	label.textContent = String(amount);
+	label.style.left = `${(projected.x * 0.5 + 0.5) * innerWidth}px`;
+	label.style.top = `${(-projected.y * 0.5 + 0.5) * innerHeight}px`;
+	label.style.color = "#ffd04a";
+	label.style.fontWeight = "bold";
+	label.style.transition = "transform 0.8s, opacity 0.8s";
+	requestAnimationFrame(() =>
+	{
+		label.style.transform = "translate(-50%, -30px)";
+		label.style.opacity = "0";
+	});
+	setTimeout(() => label.remove(), 900);
+}

@@ -12,26 +12,32 @@ npm run assets   # converts graphics/ and sounds/ into public/game (already done
 npm run dev      # http://localhost:5173
 ```
 
-- `/` is the firing range: click to look, WASD, Space jump, **M cycles movement styles**, LMB fire,
-  RMB alt-fire (or zoom), Z zoom, R reload, 1-7 or the wheel to switch weapons, H hand, B blood
-  color, **F5 reloads the weapon files and models** after you edit them.
+- `/` is the firing range, offline, with practice dummies: click to look, WASD, Space jump,
+  **M cycles movement styles**, LMB fire, RMB alt-fire (or zoom), Z zoom, R reload, 1-7 or the wheel
+  to switch weapons, Tab scores, H hand, B blood color, **F5 reloads the weapon files and models**
+  after you edit them.
+- `/?room=CODE&name=You` joins room CODE (4-12 letters or digits) on the same arena; whoever has the
+  code can join. The first one in sets the room's rules from their URL: `?selectempty`,
+  `?autoswitch`, `?dummies`. Offline, `?nodummies` removes the dummies and `?lag=150` fakes a
+  150 ms round trip.
 - `/?gallery` shows every converted model side by side, for checking new assets.
 - `?scale=0.5` renders at half resolution, for weak GPUs.
 - `?volume=0.2` sets the master volume (default 0.5).
-- `?selectempty` lets you select weapons with no ammo; `?autoswitch` switches weapons when you fire
-  an empty one (see "Running dry" below).
 - `?blood=purple` (or B in the range) turns blood purple, for events where red is too much.
 
 ```sh
-npm test           # parsers + weapon sim
-npm run typecheck
+npm test           # parsers, weapon sim, game server
+npm run typecheck  # client and Worker
 npm run build      # -> dist/
-npm run worker:dev # build, then Worker + room Durable Object locally (serves dist/)
+npm run worker:dev # build, then Worker + room Durable Object locally on :8787 (serves dist/)
 ```
 
-`wrangler dev` serves the last build in `dist/`, not your source, so use `npm run worker:dev`
-(or keep `npm run worker:watch` running next to `npx wrangler dev`). It also needs workerd's install script, which npm held back: run
-`npm install-scripts approve workerd` (or `npm rebuild workerd`) once.
+Rooms need the Worker. `npm run worker:dev` serves everything from the last build on :8787. To work
+on the client with hot reload instead, run `npm run worker:watch` and `npx wrangler dev` next to
+`npm run dev`: Vite passes `/room` through to the Worker, so `?room=` works on :5173 too. The room
+reads the weapon files from `dist/`, so it only sees edits once they're rebuilt. `wrangler dev`
+also needs workerd's install script, which npm held back: run `npm install-scripts approve workerd`
+(or `npm rebuild workerd`) once.
 
 ## Layout
 
@@ -41,10 +47,12 @@ npm run worker:dev # build, then Worker + room Durable Object locally (serves di
 | `public/game/modeldef.txt` | Sprite+frame to model+clip mapping, plus the shared color palette |
 | `public/game/sndinfo.txt` | Sound names to files, like GZDoom's SNDINFO |
 | `src/shared/defs/` | Tokenizer, DECORATE parser/compiler, MODELDEF and SNDINFO parsers |
-| `src/shared/sim/weapons.ts` | The weapon state machine (runs on client and, later, the server) |
+| `src/shared/sim/weapons.ts` | The weapon state machine (runs on the client and the server) |
+| `src/shared/game/` | The game server, a player's simulation step, hitscan tracing, the arena |
+| `src/shared/net/protocol.ts` | Messages between client and room |
 | `src/shared/sim/movement.ts` | Player movement and box collision (Quake or Doom style, from DECORATE) |
-| `src/client/` | Range, gallery, viewmodel, model loading, sound playback |
-| `src/server/worker.ts` | Worker + `Room` Durable Object (currently just relays messages) |
+| `src/client/` | Game client (prediction, other players, HUD), gallery, viewmodel, models, sound |
+| `src/server/worker.ts` | Worker + `Room` Durable Object, which runs the game server at 35 Hz |
 | `tools/` | Asset converters (FBX to glTF, sound cutting) and their manifest |
 
 ## DECORATE dialect
@@ -105,6 +113,28 @@ Modeled on RRWM, a reloading library for GZDoom weapons, built into `Weapon` ins
 - Unlike RRWM, a clip loads one round at a time even when a shot takes more (`AmmoUse 2`), so a
   gun can be left holding an odd number. The IZH-43 does it the other way: each barrel is its
   own one-shell shot, and Fire with both loaded calls `A_FireBullets` twice.
+
+## Netcode
+
+The room's Durable Object runs `GameServer` (`src/shared/game/server.ts`), which decides
+everything: movement, weapons, hits, health, deaths and respawns. The offline range runs the very
+same class in the page, so playing offline tests the netcode too.
+
+- Clients send their input for every tic (two tics per message). The server runs each input as it
+  arrives, one tic each, as QuakeWorld does, and lets a player bank at most half a second of them,
+  so nobody can run faster by sending more.
+- Your own movement and gun are predicted: the client runs each input right away. Every snapshot
+  (17.5 a second) says which input the server reached and what your state was; if it differs from
+  what the client had at that input, the client takes the server's and replays the rest. The HUD
+  counts these corrections. Normally it stays at 0.
+- Everyone else is drawn 4 tics (about 0.11 s) in the past, between snapshots. Each input says
+  which tic you were looking at, and the server rewinds everyone to it (up to 0.6 s) when it checks
+  that tic's shots, so you hit what you aimed at on your screen. The HUD's "hits" shows server-
+  confirmed hits against the ones your screen showed; they should match.
+- Wall impacts from your own shots show at once; blood and damage numbers wait for the server.
+- Dying works like Doom's deathmatch: your view sinks to the floor, and you respawn by pressing fire
+  or jump, after a second so the trigger you were holding doesn't do it. The spawn spot is the one
+  farthest from everyone. Practice dummies get up on their own.
 
 ## Running dry
 

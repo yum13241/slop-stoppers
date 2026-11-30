@@ -48,3 +48,13 @@ html, body
 	box-shadow: 0 0 0 1px #000;
 	pointer-events: none;
 }
+
+/* Flashes red when you're hit; its opacity is set per hit and fades out. */
+#hurt
+{
+	position: fixed;
+	inset: 0;
+	background: radial-gradient(ellipse at center, transparent 40%, #b00000 100%);
+	opacity: 0;
+	pointer-events: none;
+}
