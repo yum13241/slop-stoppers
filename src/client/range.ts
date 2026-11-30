@@ -2,16 +2,15 @@
 // public/game/decorate.txt and modeldef.txt; press R to reload them after editing.
 import * as THREE from "three";
 import { ClassInfo } from "../shared/defs/compile";
+import { Aabb, moveParams, PlayerMover, UNITS_PER_METER } from "../shared/sim/movement";
 import { SimRandom } from "../shared/sim/random";
-import { TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
+import { damageScale, TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
 import { GameDefs, loadGameDefs } from "./defs-loader";
 import { ModelInstance, ModelLibrary } from "./models";
 import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
 import { Viewmodel } from "./viewmodel";
 
 const ROSTER = ["SS_1911", "SS_AK47", "SS_DoubleShotgun", "SS_MP40", "SS_FAMAS", "SS_SKS", "SS_AWM"];
-const EYE_HEIGHT = 1.6;
-const MOVE_SPEED = 7;
 const BASE_FOV = 74;
 const TIC = 1 / TICRATE;
 
@@ -53,19 +52,32 @@ export async function startRange(): Promise<void>
 
 	const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.05, 300);
 	camera.rotation.order = "YXZ";
-	const player = { position: new THREE.Vector3(0, 0, 8), velocity: new THREE.Vector3(), yaw: 0, pitch: 0 };
-
 	const solids: THREE.Box3[] = [];
 	buildArena(scene, solids);
+	// The movement code only knows boxes; the floor is one more, under the whole arena.
+	const world: Aabb[] = [
+		{ min: { x: -200, y: -1, z: -200 }, max: { x: 200, y: 0, z: 200 } },
+		...solids.map((box) => ({ min: { ...box.min }, max: { ...box.max } })),
+	];
 
 	const library = new ModelLibrary();
 	let defs = await loadGameDefs();
 	const viewmodel = new Viewmodel(defs, library);
-	const targets = await spawnTargets(scene, library);
+	// Hitboxes are the player's collision box, like Doom and Quake (32 units wide, 56 tall).
+	const hitbox = moveParams(defs.classes.get("ss_player")!);
+	const targets = await spawnTargets(scene, library, hitbox.radius, hitbox.height);
 	await placeProps(scene, library);
 
 	const random = new SimRandom(1984);
 	let user = makeUser(defs, random);
+	let playerClasses = playerClassesOf(defs);
+	let playerClass = 0;
+	const mover = new PlayerMover(moveParams(playerClasses[playerClass]!));
+	mover.position.z = 8;
+	const player = { yaw: 0, pitch: 0 };
+	// Positions at the last two tics, so the camera can interpolate between them.
+	const eyeCurrent = new THREE.Vector3(mover.position.x, mover.position.y + mover.params.viewHeight, mover.position.z);
+	const eyePrevious = eyeCurrent.clone();
 	let weaponIndex = 0;
 	user.select(ROSTER[weaponIndex]!);
 
@@ -89,6 +101,11 @@ export async function startRange(): Promise<void>
 			buttons.zoom = pressed.zoom = true;
 		if (e.code === "KeyR")
 			void reloadDefs();
+		if (e.code === "KeyM")
+		{
+			playerClass = (playerClass + 1) % playerClasses.length;
+			mover.params = moveParams(playerClasses[playerClass]!);
+		}
 		if (e.code === "KeyB")
 		{
 			const colors = Object.keys(BLOOD_COLORS) as BloodColor[];
@@ -103,9 +120,15 @@ export async function startRange(): Promise<void>
 		if (e.code === "KeyZ")
 			buttons.zoom = false;
 	});
-	canvas.addEventListener("click", () => canvas.requestPointerLock?.());
 	addEventListener("mousedown", (e) =>
 	{
+		// A click that grabs the mouse is only that; it shouldn't also fire.
+		if (document.pointerLockElement !== canvas)
+		{
+			if (e.target === canvas)
+				canvas.requestPointerLock?.();
+			return;
+		}
 		if (e.button === 0)
 			buttons.fire = pressed.fire = true;
 		if (e.button === 2)
@@ -119,6 +142,15 @@ export async function startRange(): Promise<void>
 			buttons.alt = false;
 	});
 	addEventListener("contextmenu", (e) => e.preventDefault());
+	// Losing the mouse (Esc, alt-tab) mid-click never delivers the mouseup, so let go of everything.
+	document.addEventListener("pointerlockchange", () =>
+	{
+		if (document.pointerLockElement === canvas)
+			return;
+		buttons.fire = buttons.alt = buttons.zoom = false;
+		pressed.fire = pressed.alt = pressed.zoom = false;
+		keys.clear();
+	});
 	addEventListener("wheel", (e) => selectWeapon((weaponIndex + (e.deltaY > 0 ? 1 : ROSTER.length - 1)) % ROSTER.length));
 	addEventListener("mousemove", (e) =>
 	{
@@ -145,6 +177,9 @@ export async function startRange(): Promise<void>
 			user.select(current);
 			library.clear();
 			viewmodel.setDefs(defs);
+			playerClasses = playerClassesOf(defs);
+			playerClass = Math.min(playerClass, playerClasses.length - 1);
+			mover.params = moveParams(playerClasses[playerClass]!);
 			lastHit = `reloaded definitions and models (${defs.warnings.length} warnings)`;
 		}
 		catch (error)
@@ -176,17 +211,10 @@ export async function startRange(): Promise<void>
 
 	function simTic(): void
 	{
-		const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-		const right = new THREE.Vector3(-forward.z, 0, forward.x);
-		const wish = new THREE.Vector3();
-		if (keys.has("KeyW")) wish.add(forward);
-		if (keys.has("KeyS")) wish.sub(forward);
-		if (keys.has("KeyD")) wish.add(right);
-		if (keys.has("KeyA")) wish.sub(right);
-		if (wish.lengthSq() > 0)
-			wish.normalize().multiplyScalar(MOVE_SPEED);
-		player.velocity.lerp(wish, 0.35);
-		moveWithCollision(player.position, player.velocity.clone().multiplyScalar(TIC), solids);
+		const axis = (plus: string, minus: string) => (keys.has(plus) ? 1 : 0) - (keys.has(minus) ? 1 : 0);
+		mover.tick({ forward: axis("KeyW", "KeyS"), side: axis("KeyD", "KeyA"), jump: keys.has("Space"), yaw: player.yaw }, world);
+		eyePrevious.copy(eyeCurrent);
+		eyeCurrent.set(mover.position.x, mover.position.y + mover.params.viewHeight, mover.position.z);
 
 		user.tick({ fire: buttons.fire || pressed.fire, altFire: buttons.alt || pressed.alt, zoom: buttons.zoom || pressed.zoom });
 		pressed.fire = pressed.alt = pressed.zoom = false;
@@ -194,8 +222,8 @@ export async function startRange(): Promise<void>
 			handleEvent(event);
 		viewmodel.afterTic(user);
 
-		const speed = player.velocity.length();
-		const bobTarget = user.bob ? Math.min(speed / MOVE_SPEED, 1) : 0;
+		const speed = mover.onGround ? mover.horizontalSpeed : 0;
+		const bobTarget = user.bob ? Math.min(speed / mover.params.maxSpeed, 1) : 0;
 		bobState.amount += (bobTarget - bobState.amount) * (bobTarget < bobState.amount ? 0.45 : 0.2);
 		bobState.phase += speed * TIC * 1.6;
 	}
@@ -220,10 +248,8 @@ export async function startRange(): Promise<void>
 	{
 		shotsFired++;
 		const info = defs.classes.get(event.weapon.toLowerCase());
-		const falloff = info?.properties.get("weapon.falloff") ?? [1000, 1000, 1];
-		const [near, far, minFraction] = falloff.map(Number) as [number, number, number];
 		// The sim's own eye position, not the camera's: the camera only catches up at render time.
-		const origin = new THREE.Vector3(player.position.x, EYE_HEIGHT, player.position.z);
+		const origin = new THREE.Vector3(mover.position.x, mover.position.y + mover.params.viewHeight, mover.position.z);
 		const damageByTarget = new Map<Target, number>();
 		const hitPoints = new Map<Target, THREE.Vector3[]>();
 		let hitDistance = 0;
@@ -234,7 +260,8 @@ export async function startRange(): Promise<void>
 			const direction = new THREE.Vector3(0, 0, -1)
 				.applyEuler(new THREE.Euler(player.pitch + bullet.pitch * THREE.MathUtils.DEG2RAD, player.yaw + bullet.yaw * THREE.MathUtils.DEG2RAD, 0, "YXZ"));
 			const ray = new THREE.Ray(origin, direction);
-			let best = 200;
+			// Nothing past the weapon's range exists for this bullet (Doom's MISSILERANGE).
+			let best = event.range;
 			let bestTarget: Target | null = null;
 			const point = new THREE.Vector3();
 			let hitSomething = false;
@@ -242,7 +269,7 @@ export async function startRange(): Promise<void>
 			if (direction.y < 0)
 			{
 				best = Math.min(best, origin.y / -direction.y);
-				hitSomething = best < 200;
+				hitSomething = best < event.range;
 			}
 
 			for (const box of solids)
@@ -265,15 +292,15 @@ export async function startRange(): Promise<void>
 			const end = ray.at(best, new THREE.Vector3());
 			if (bestTarget)
 			{
-				const scale = best <= near ? 1 : best >= far ? minFraction : 1 - (1 - minFraction) * ((best - near) / (far - near));
+				const scale = info ? damageScale(info, best) : 1;
 				const hits = hitPoints.get(bestTarget) ?? [];
 				hits.push(end);
 				hitPoints.set(bestTarget, hits);
-				damageByTarget.set(bestTarget, (damageByTarget.get(bestTarget) ?? 0) + event.damage * scale);
+				damageByTarget.set(bestTarget, (damageByTarget.get(bestTarget) ?? 0) + bullet.damage * scale);
 				hitDistance = best;
 			}
 			else if (hitSomething)
-				effects.gunshot(end, origin, event.damage);
+				effects.gunshot(end, origin, bullet.damage);
 		}
 
 		for (const [target, damage] of damageByTarget)
@@ -321,7 +348,7 @@ export async function startRange(): Promise<void>
 		if (canvas.width !== pixelWidth)
 			renderer.setSize(width, height, false);
 
-		camera.position.set(player.position.x, EYE_HEIGHT, player.position.z);
+		camera.position.lerpVectors(eyePrevious, eyeCurrent, accumulator / TIC);
 		camera.rotation.set(player.pitch, player.yaw, 0);
 		const targetFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV) / 2) / zoom));
 		camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 18);
@@ -361,12 +388,13 @@ export async function startRange(): Promise<void>
 		const label = user.ready ? [...user.ready.info.labels].find(([, index]) => index === sprite.state?.index)?.[0] : undefined;
 		const ammoType = user.property("weapon.ammotype");
 		hud.textContent = [
+			`${tag(playerClasses[playerClass])} movement   ${Math.round(mover.horizontalSpeed * UNITS_PER_METER)} ups${mover.onGround ? "" : "   (air)"}`,
 			`${tag(user.ready?.info)}${user.pending ? ` -> ${tag(user.pending.info)}` : ""}   ammo ${ammoType ? user.ammo.get(String(ammoType).toLowerCase()) ?? 0 : "-"}   zoom ${zoom.toFixed(1)}x   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
-			`state ${sprite.sprite} ${sprite.frame} tics ${sprite.tics}${label ? ` (${label})` : ""}   y ${sprite.y}   refire ${user.refire}${user.ready?.unchambered ? "   UNCHAMBERED" : ""}`,
+			`state ${sprite.sprite} ${sprite.frame} tics ${sprite.tics}${label ? ` (${label})` : ""}   y ${sprite.y}   refire ${user.refire}${loadedText(user)}`,
 			lastHit,
 			`${fps.toFixed(0)} fps   ${renderer.info.render.calls} draw calls   ${renderer.info.render.triangles} tris`,
 			"",
-			"click to look  WASD move  LMB fire  RMB alt/zoom  Z zoom  1-7 weapons  H hand  B blood color  R reload weapon files and models",
+			"click to look  WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  1-7 weapons  H hand  B blood color  R reload weapon files and models",
 			...defs.warnings.slice(0, 4),
 		].join("\n");
 	});
@@ -388,10 +416,27 @@ export async function startRange(): Promise<void>
 
 }
 
+function loadedText(user: WeaponUser): string
+{
+	const held = user.ready;
+	if (!held)
+		return "";
+	if (held.chambers > 1)
+		return `   loaded ${held.loaded}/${held.chambers}`;
+	return held.unchambered ? "   UNCHAMBERED" : "";
+}
+
 /** The in-game name (Tag), falling back to the class name. */
 function tag(info: ClassInfo | undefined): string
 {
 	return info ? String(info.properties.get("tag")?.[0] ?? info.name) : "-";
+}
+
+/** Every PlayerPawn class in the definitions, the default (SS_Player) first. */
+function playerClassesOf(defs: GameDefs): ClassInfo[]
+{
+	const players = [...defs.classes.values()].filter((info) => info.root === "playerpawn" && info.name !== "PlayerPawn");
+	return players.sort((a, b) => (a.name === "SS_Player" ? -1 : b.name === "SS_Player" ? 1 : 0));
 }
 
 function makeUser(defs: GameDefs, random: SimRandom): WeaponUser
@@ -437,11 +482,18 @@ function buildArena(scene: THREE.Scene, solids: THREE.Box3[]): void
 	addBlock(10, -22, 4, 1.2, 1);
 	addBlock(-12, -40, 6, 3, 1);
 	addBlock(0, -70, 40, 6, 2);
+	// Movement test bits: stairs (0.25 m steps, under the 18-unit step height), a platform you can
+	// jump onto (Quake's jump clears about 1.4 m), and one you can't (2 m).
+	for (let i = 1; i <= 4; i++)
+		addBlock(13, 4 - i * 1.2, 3, 0.25 * i, 1.2, darkMaterial);
+	addBlock(13, -3.5, 3, 1.0, 2.4);
+	addBlock(16.5, 2, 2, 1.2, 2);
+	addBlock(16.5, -1, 2, 2, 2);
 	addBlock(-20, -30, 1, 6, 80);
 	addBlock(20, -30, 1, 6, 80);
 }
 
-async function spawnTargets(scene: THREE.Scene, library: ModelLibrary): Promise<Target[]>
+async function spawnTargets(scene: THREE.Scene, library: ModelLibrary, radius: number, height: number): Promise<Target[]>
 {
 	const spots: [number, number, string][] = [[-2, -5, "a"], [2, -5, "k"], [-3, -15, "c"], [3, -15, "r"], [0, -30, "g"], [-4, -50, "m"], [4, -50, "h"]];
 	const targets: Target[] = [];
@@ -453,11 +505,7 @@ async function spawnTargets(scene: THREE.Scene, library: ModelLibrary): Promise<
 		model.root.position.set(x, 0, z);
 		scene.add(model.root);
 		model.root.updateMatrixWorld(true);
-		const box = new THREE.Box3().setFromObject(model.root);
-		// Arms stick out in the bind pose; a body-width box is closer to what people expect to hit.
-		const center = box.getCenter(new THREE.Vector3());
-		box.min.x = center.x - 0.35;
-		box.max.x = center.x + 0.35;
+		const box = new THREE.Box3(new THREE.Vector3(x - radius, 0, z - radius), new THREE.Vector3(x + radius, height, z + radius));
 
 		const idleClip = model.clips.get("idle");
 		const dieClip = model.clips.get("die");
@@ -495,24 +543,6 @@ async function placeProps(scene: THREE.Scene, library: ModelLibrary): Promise<vo
 	scene.add(grenade.root);
 }
 
-function moveWithCollision(position: THREE.Vector3, delta: THREE.Vector3, solids: THREE.Box3[]): void
-{
-	// Axis-separated so you slide along walls instead of sticking to them.
-	const radius = 0.4;
-	for (const axis of ["x", "z"] as const)
-	{
-		position[axis] += delta[axis];
-		for (const box of solids)
-		{
-			if (box.max.y < 0.6)
-				continue;
-			const inside = position.x > box.min.x - radius && position.x < box.max.x + radius && position.z > box.min.z - radius && position.z < box.max.z + radius;
-			if (!inside)
-				continue;
-			position[axis] = delta[axis] > 0 ? box.min[axis] - radius : box.max[axis] + radius;
-		}
-	}
-}
 
 function showDamage(container: HTMLElement, camera: THREE.Camera, at: THREE.Vector3, amount: number): void
 {

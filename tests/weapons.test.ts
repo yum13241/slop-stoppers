@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ClassInfo, compileClasses, loadDecorate } from "../src/shared/defs/compile";
 import { SimRandom } from "../src/shared/sim/random";
-import { DEFAULT_SWITCH_SPEED, KNOWN_WEAPON_ACTIONS, WEAPON_BOTTOM, WEAPON_CONSTANTS, WEAPON_TOP, WeaponEvent, WeaponInput, WeaponUser } from "../src/shared/sim/weapons";
+import { damageScale, DEFAULT_SWITCH_SPEED, KNOWN_WEAPON_ACTIONS, WEAPON_BOTTOM, WEAPON_CONSTANTS, WEAPON_TOP, WeaponEvent, WeaponInput, WeaponUser } from "../src/shared/sim/weapons";
 
 let classes: Map<string, ClassInfo>;
 
@@ -60,7 +60,7 @@ describe("weapon sim", () =>
 		const user = armed("SS_1911");
 		const shots = hitscans(run(user, firing, 60));
 		expect(shots.length).toBeGreaterThan(4);
-		expect(shots[0]!.bullets[0]).toEqual({ yaw: 0, pitch: 0 });
+		expect(shots[0]!.bullets[0]).toMatchObject({ yaw: 0, pitch: 0, damage: 16 });
 		const later = shots.slice(1).map((s) => s.bullets[0]!);
 		expect(later.some((b) => b.yaw !== 0)).toBe(true);
 		expect(later.every((b) => Math.abs(b.yaw) <= 3 && Math.abs(b.pitch) <= 1.5)).toBe(true);
@@ -91,6 +91,10 @@ describe("weapon sim", () =>
 		const shot = hitscans(run(user, firing, 3));
 		expect(shot).toHaveLength(1);
 		expect(shot[0]!.bullets).toHaveLength(20);
+		// Doom's roll, per pellet: every pellet is 5, 10 or 15, and they aren't all the same.
+		const damages = shot[0]!.bullets.map((b) => b.damage);
+		expect(damages.every((d) => [5, 10, 15].includes(d))).toBe(true);
+		expect(new Set(damages).size).toBeGreaterThan(1);
 		run(user, idle, 10);
 		user.select("SS_1911");
 		run(user, idle, RAISE_TICS * 2 + 4);
@@ -105,6 +109,85 @@ describe("weapon sim", () =>
 		run(user, idle, 30);
 		expect(user.weapons.get("ss_doubleshotgun")!.unchambered).toBe(false);
 		expect(hitscans(run(user, firing, 3))).toHaveLength(1);
+	});
+
+	// A_ReFire jumps the moment its state is entered (as in Doom), so the last 6 tics only pass when
+	// you let go: held, Doom 64 refires every 41 of its 30 Hz tics (1.37 s), which is 48 of ours.
+	it("refires the Sawn-off every 48 tics while held, Doom 64's 1.37 s", () =>
+	{
+		const user = armed("SS_DoubleShotgun");
+		const shotTics: number[] = [];
+		for (let tic = 0; tic < 200; tic++)
+		{
+			user.tick(firing);
+			if (user.events.splice(0).some((e) => e.type === "hitscan"))
+				shotTics.push(tic);
+		}
+		expect(shotTics.length).toBeGreaterThanOrEqual(3);
+		expect(shotTics[1]! - shotTics[0]!).toBe(48);
+		expect(shotTics[2]! - shotTics[1]!).toBe(48);
+	});
+
+	const altFiring: WeaponInput = { fire: false, altFire: true, zoom: false };
+
+	it("alt-fires one barrel at a time, with a quick follow-up before reloading", () =>
+	{
+		const user = armed("SS_DoubleShotgun");
+		const first = hitscans(run(user, altFiring, 1).concat(run(user, idle, 2)));
+		expect(first).toHaveLength(1);
+		expect(first[0]!.bullets).toHaveLength(10);
+		expect(user.ready!.loaded).toBe(1);
+
+		// The second barrel is ready again within about 16 tics, long before a reload would be.
+		const second: number[] = [];
+		for (let tic = 0; tic < 20 && second.length === 0; tic++)
+		{
+			user.tick(altFiring);
+			if (hitscans(user.events.splice(0)).length > 0)
+				second.push(tic);
+		}
+		expect(second).toHaveLength(1);
+		expect(user.ready!.loaded).toBe(0);
+	});
+
+	it("fires the last barrel alone on primary, and reloading takes one shell per barrel", () =>
+	{
+		const user = armed("SS_DoubleShotgun");
+		const shells = () => user.ammo.get("ss_shells")!;
+		const before = shells();
+		run(user, altFiring, 1);
+		run(user, idle, 20);
+		const lone = hitscans(run(user, firing, 3));
+		expect(lone).toHaveLength(1);
+		expect(lone[0]!.bullets).toHaveLength(10);
+		run(user, idle, 60);
+		expect(user.ready!.loaded).toBe(2);
+		expect(shells()).toBe(before - 2);
+	});
+
+	it("sits empty with no shells instead of firing or reloading forever", () =>
+	{
+		const user = armed("SS_DoubleShotgun");
+		user.ammo.set("ss_shells", 0);
+		expect(hitscans(run(user, firing, 3))).toHaveLength(1);
+		run(user, idle, 80);
+		expect(user.ready!.loaded).toBe(0);
+		expect(hitscans(run(user, firing, 30))).toHaveLength(0);
+		user.giveAmmo("SS_Shells", 1);
+		run(user, idle, 60);
+		expect(user.ready!.loaded).toBe(1);
+	});
+
+	it("only counts refire for single-bullet weapons, and caps it", () =>
+	{
+		const shotgun = armed("SS_DoubleShotgun");
+		run(shotgun, firing, 200);
+		expect(shotgun.refire).toBe(0);
+
+		const smg = armed("SS_MP40");
+		smg.ammo.set("ss_smgrounds", 1e6);
+		run(smg, firing, 700);
+		expect(smg.refire).toBe(255);
 	});
 
 	it("zeroes K89 spread while zoomed", () =>
@@ -124,6 +207,38 @@ describe("weapon sim", () =>
 		const user = armed("SS_AWM");
 		user.ammo.set("ss_boltrounds", 1);
 		expect(hitscans(run(user, firing, 120))).toHaveLength(1);
+	});
+});
+
+describe("damage over distance", () =>
+{
+	it("gives the K89 reverse falloff: no one-shot up close, one-shot from about 21 m, flat past 28", () =>
+	{
+		const k89 = classes.get("ss_awm")!;
+		const damage = (meters: number) => 75 * damageScale(k89, meters);
+		expect(damage(5)).toBe(75);
+		expect(damage(20)).toBeLessThan(100);
+		expect(damage(22)).toBeGreaterThan(100);
+		expect(damage(28)).toBeCloseTo(112.5);
+		expect(damage(60)).toBeCloseTo(112.5);
+	});
+
+	it("still does ordinary falloff for guns with a fraction under 1", () =>
+	{
+		const mp40 = classes.get("ss_mp40")!;
+		expect(damageScale(mp40, 5)).toBe(1);
+		expect(damageScale(mp40, 20)).toBeCloseTo(0.675);
+		expect(damageScale(mp40, 50)).toBeCloseTo(0.35);
+	});
+});
+
+describe("hitscan range", () =>
+{
+	it("stops bullets at Doom's MISSILERANGE (2048 units, 64 m) unless told otherwise", () =>
+	{
+		const user = armed("SS_AWM");
+		const shot = hitscans(run(user, firing, 2))[0]!;
+		expect(shot.range).toBe(64);
 	});
 });
 

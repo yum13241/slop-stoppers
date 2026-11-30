@@ -11,6 +11,9 @@ export const WEAPON_TOP = 32;
 export const WEAPON_BOTTOM = 128;
 /** Slick'n Smooth's MWS_switchspeed default; Doom's is 6. Units per tic, 96 units top to bottom. */
 export const DEFAULT_SWITCH_SPEED = 12;
+/** Doom's MISSILERANGE: how far a bullet goes before it simply stops existing. Map units (32 per meter). */
+export const MISSILE_RANGE = 32 * 64;
+const UNITS_PER_METER = 32;
 
 // Same values as GZDoom so pasted code keeps working.
 export const WEAPON_CONSTANTS: ReadonlyMap<string, Value> = new Map<string, Value>([
@@ -63,18 +66,43 @@ export interface WeaponInput
 }
 
 export type WeaponEvent =
-	| { type: "hitscan"; weapon: string; damage: number; bullets: { yaw: number; pitch: number }[]; alt: boolean }
+	| { type: "hitscan"; weapon: string; bullets: { yaw: number; pitch: number; damage: number }[]; alt: boolean; /** meters */ range: number }
 	| { type: "melee"; weapon: string; damage: number; range: number }
 	| { type: "flash"; weapon: string }
 	| { type: "sound"; name: string }
 	| { type: "zoom"; factor: number }
 	| { type: "switched"; weapon: string };
 
-export interface HeldWeapon
+/** refire only matters for "the first shot is exact"; it stops here instead of growing forever. */
+const MAX_REFIRE = 255;
+
+/** A weapon in someone's inventory, with the state that has to survive being holstered. */
+export class HeldWeapon
 {
-	info: ClassInfo;
-	/** Fired but not yet cycled; survives being holstered, so switching away can't skip the bolt. */
-	unchambered: boolean;
+	/** Rounds sitting in the gun: barrels loaded, a round in the chamber. Up to Weapon.Chambers. */
+	loaded: number;
+	readonly chambers: number;
+	/** Only weapons that fire single bullets (A_FireBullets with count 1) use the refire count. */
+	readonly tracksRefire: boolean;
+
+	constructor(readonly info: ClassInfo)
+	{
+		this.chambers = Math.max(1, Number(info.properties.get("weapon.chambers")?.[0] ?? 1));
+		this.loaded = this.chambers;
+		this.tracksRefire = info.states.some((state) => state.actions.some((action) =>
+		{
+			if (action.name.toLowerCase() !== "a_firebullets")
+				return false;
+			const count = action.args[2];
+			return !count || (count.kind === "number" && count.value === 1);
+		}));
+	}
+
+	/** Fired and not yet cycled or reloaded; survives being holstered, so switching can't skip it. */
+	get unchambered(): boolean
+	{
+		return this.loaded <= 0;
+	}
 }
 
 /** The weapon sprite layer: which state it's in and where it sits on screen. */
@@ -147,7 +175,7 @@ export class WeaponUser
 		let held = this.weapons.get(info.name.toLowerCase());
 		if (!held)
 		{
-			held = { info, unchambered: false };
+			held = new HeldWeapon(info);
 			this.weapons.set(info.name.toLowerCase(), held);
 		}
 		return held;
@@ -386,11 +414,26 @@ export class WeaponUser
 
 const num = (value: Value | undefined, fallback: number) => (value === undefined ? fallback : Number(value));
 
+/**
+ * Weapon.Falloff near, far, fraction: the damage multiplier is 1 up to `near` meters and blends to
+ * `fraction` at `far`, staying there beyond. A fraction under 1 is ordinary falloff; over 1 it's
+ * reverse falloff, where damage climbs with distance (the K89).
+ */
+export function damageScale(weapon: ClassInfo, distance: number): number
+{
+	const [near, far, fraction] = (weapon.properties.get("weapon.falloff") ?? [1000, 1000, 1]).map(Number) as [number, number, number];
+	if (distance <= near)
+		return 1;
+	if (distance >= far)
+		return fraction;
+	return 1 + (fraction - 1) * ((distance - near) / (far - near));
+}
+
 action("A_WeaponReady", (user, [flags]) => user.markReady(num(flags, 0)));
 action("A_Raise", (user, [speed]) => user.raise(num(speed, user.switchSpeed)));
 action("A_Lower", (user, [speed]) => user.lower(num(speed, user.switchSpeed)));
 
-action("A_FireBullets", (user, [spreadH, spreadV, count, damage, _puff, flags, _range]) =>
+action("A_FireBullets", (user, [spreadH, spreadV, count, damage, _puff, flags, range]) =>
 {
 	const weapon = user.ready!;
 	const flagBits = num(flags, 1);
@@ -400,27 +443,28 @@ action("A_FireBullets", (user, [spreadH, spreadV, count, damage, _puff, flags, _
 	const zoomSpread = user.zoomFactor > 1 ? num(weapon.info.properties.get("weapon.zoomspread")?.[0], 1) : 1;
 	const h = num(spreadH, 0) * zoomSpread;
 	const v = num(spreadV, 0) * zoomSpread;
-	const bullets: { yaw: number; pitch: number }[] = [];
+	const bullets: { yaw: number; pitch: number; damage: number }[] = [];
 	let n = num(count, 1);
+	// Doom multiplies by 1d3, rolled separately for every bullet; our weapons use the number as
+	// written unless they ask for Doom's roll.
+	const base = num(damage, 5);
+	const roll = () => (flagBits & (1 << 16) ? base * user.random.range(1, 3) : base);
 
 	// GZDoom rule: a single bullet is dead accurate on the first shot of a burst (refire == 0);
 	// -1 means one bullet that always gets spread.
 	if ((n === 1 && user.refire === 0) || n === 0)
-		bullets.push({ yaw: 0, pitch: 0 });
+		bullets.push({ yaw: 0, pitch: 0, damage: roll() });
 	else
 	{
 		if (n === -1)
 			n = 1;
 		for (let i = 0; i < n; i++)
-			bullets.push({ yaw: (user.random.signed() * h) / 255, pitch: (user.random.signed() * v) / 255 });
+			bullets.push({ yaw: (user.random.signed() * h) / 255, pitch: (user.random.signed() * v) / 255, damage: roll() });
 	}
 
-	// Doom multiplies by 1d3; our weapons use the number as written unless they ask for Doom's roll.
-	let amount = num(damage, 5);
-	if (flagBits & (1 << 16))
-		amount *= user.random.range(1, 3);
-
-	user.events.push({ type: "hitscan", weapon: weapon.info.name, damage: amount, bullets, alt: user.isFiringAlt });
+	// GZDoom's 7th argument, else the weapon's Weapon.Range, else Doom's MISSILERANGE.
+	const units = num(range, num(weapon.info.properties.get("weapon.range")?.[0], MISSILE_RANGE));
+	user.events.push({ type: "hitscan", weapon: weapon.info.name, bullets, alt: user.isFiringAlt, range: units / UNITS_PER_METER });
 	if (!(flagBits & 16))
 		user.events.push({ type: "flash", weapon: weapon.info.name });
 });
@@ -435,7 +479,8 @@ action("A_ReFire", (user, [label]) =>
 {
 	if (user.refireHeld())
 	{
-		user.refire++;
+		if (user.ready!.tracksRefire)
+			user.refire = Math.min(user.refire + 1, MAX_REFIRE);
 		const alt = user.isFiringAlt;
 		if (label !== undefined && label !== "")
 			user.setLabel(String(label));
@@ -461,8 +506,47 @@ action("A_ZoomToggle", (user, [factor]) =>
 	user.events.push({ type: "zoom", factor: user.zoomFactor });
 });
 
-action("A_Unchamber", (user) => { user.ready!.unchambered = true; });
-action("A_Chamber", (user) => { user.ready!.unchambered = false; });
+// Chambers: A_Unchamber/A_Chamber empty or fill them for free (a bolt cycling a round that was
+// already paid for when fired); A_Load fills them from the ammo pool (shells into barrels).
+action("A_Unchamber", (user, [count]) =>
+{
+	const held = user.ready!;
+	held.loaded = Math.max(0, held.loaded - num(count, held.chambers));
+});
+action("A_Chamber", (user, [count]) =>
+{
+	const held = user.ready!;
+	held.loaded = Math.min(held.chambers, held.loaded + num(count, held.chambers));
+});
+action("A_Load", (user, [count]) =>
+{
+	const held = user.ready!;
+	const type = user.property("weapon.ammotype");
+	const wanted = Math.min(held.chambers - held.loaded, num(count, held.chambers));
+	if (type === undefined || type === "")
+	{
+		held.loaded += wanted;
+		return;
+	}
+	const key = String(type).toLowerCase();
+	const taken = Math.min(wanted, user.ammo.get(key) ?? 0);
+	user.ammo.set(key, (user.ammo.get(key) ?? 0) - taken);
+	held.loaded += taken;
+});
+action("A_JumpIfChambered", (user, [count, label]) =>
+{
+	if (user.ready!.loaded >= num(count, 1))
+		user.setLabel(String(label));
+});
+action("A_JumpIfNoAmmo", (user, [label]) =>
+{
+	const type = user.property("weapon.ammotype");
+	if (type === undefined || type === "")
+		return;
+	const needed = Math.max(1, num(user.property(user.isFiringAlt ? "weapon.ammouse2" : "weapon.ammouse"), 1));
+	if ((user.ammo.get(String(type).toLowerCase()) ?? 0) < needed)
+		user.setLabel(String(label));
+});
 action("A_JumpIfUnchambered", (user, [label]) =>
 {
 	if (user.ready!.unchambered)

@@ -12,8 +12,9 @@ npm run assets   # converts the packs in graphics/ into public/game/models (alre
 npm run dev      # http://localhost:5173
 ```
 
-- `/` is the firing range: click to look, WASD, LMB fire, RMB alt-fire (or zoom), Z zoom,
-  1-7 or the wheel to switch weapons, **R reloads the weapon files and models** after you edit them.
+- `/` is the firing range: click to look, WASD, Space jump, **M cycles movement styles**, LMB fire,
+  RMB alt-fire (or zoom), Z zoom, 1-7 or the wheel to switch weapons, H hand, B blood color,
+  **R reloads the weapon files and models** after you edit them.
 - `/?gallery` shows every converted model side by side, for checking new assets.
 - `?scale=0.5` renders at half resolution (for the weak laptops).
 - `?blood=purple` (or B in the range) turns blood purple, for events where red is too much.
@@ -55,12 +56,20 @@ It reads like GZDoom's DECORATE, with these differences:
 - Default `A_Raise`/`A_Lower` speed is 12 (Slick'n Smooth's default), not 6.
 - `A_WeaponReady(WRF_NOFIRE)` opens a switch window that stays open until the weapon reaches a
   full `A_WeaponReady` again.
-- New: `A_Unchamber`, `A_Chamber`, `A_JumpIfUnchambered("Label")`. The chambered flag survives being
-  holstered, so you can't skip a bolt cycle by switching away and back.
+- New: chambers. `Weapon.Chambers N` is how many rounds sit in the gun (2 for a double-barrel).
+  `A_Unchamber(n)`/`A_Chamber(n)` empty or fill them for free (a bolt cycling), `A_Load(n)` fills
+  them from the ammo pool (shells into barrels), `A_JumpIfUnchambered("Label")` (all empty),
+  `A_JumpIfChambered(n, "Label")` (at least n loaded), `A_JumpIfNoAmmo("Label")`. Loaded rounds
+  survive being holstered, so you can't skip a bolt cycle or a reload by switching away and back.
+- `refire` only counts up for weapons that fire single bullets (it's only used for "first shot is
+  exact"), and stops at 255.
 - New: `A_ZoomToggle`, `Weapon.ZoomFactor`, `Weapon.ZoomSpread` (spread multiplier while zoomed).
 - New: `A_WeaponRotate(pitch, yaw, roll)` for 3D viewmodels, alongside `A_WeaponOffset`.
 - New: `A_SetSprite("Name")` swaps the sprite and keeps the frame.
-- New: `Weapon.Falloff near, far, minFraction` (meters).
+- Bullets stop at Doom's `MISSILERANGE`, 2048 units (64 m). `Weapon.Range` changes it per weapon;
+  `A_FireBullets`' 7th argument changes it per shot, like GZDoom.
+- New: `Weapon.Falloff near, far, fraction` (meters): full damage up to `near`, blending to
+  `fraction` × damage at `far`. A fraction over 1 is reverse falloff (the K89's damage climbs).
 - Right-click runs `AltFire`; on weapons without one it runs `Zoom` (with `WRF_ALLOWZOOM`).
 - From ZScript: trailing `;`, `Default { }`, `States(Weapon)`, and `{ A_One(); A_Two(); }` blocks
   (plain calls only).

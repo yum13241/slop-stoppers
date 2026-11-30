@@ -1,4 +1,6 @@
 // Bolt-action. Zero spread zoomed, half a degree from the hip, and committed through the bolt.
+// Reverse damage falloff: 75 up close, climbing to 112 at 28 m. It one-shots from about 21 m out
+// and can't up close, so it pays to back off and leave close range to the shotgun.
 
 Weapon SS_AWM : SS_Weapon
 {
@@ -7,6 +9,7 @@ Weapon SS_AWM : SS_Weapon
 	Weapon.AmmoUse 1
 	Weapon.ZoomFactor 2.0
 	Weapon.ZoomSpread 0.0
+	Weapon.Falloff 8, 28, 1.5
 	States
 	{
 		Select:
@@ -23,7 +26,7 @@ Weapon SS_AWM : SS_Weapon
 			Loop
 
 		Fire:
-			K89Fire A 3 { A_FireBullets(0.5, 0.5, 1, 90); A_WeaponRotate(-7, 0, 0); }
+			K89Fire A 3 { A_FireBullets(0.5, 0.5, 1, 75); A_WeaponRotate(-7, 0, 0); }
 			K89Fire B 2 { A_Unchamber; A_WeaponRotate(-3, 0, 0); }
 			Goto Bolt
 

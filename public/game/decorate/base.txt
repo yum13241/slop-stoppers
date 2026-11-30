@@ -5,6 +5,10 @@ Weapon SS_Weapon
 	Weapon.Slot Primary
 	Weapon.ZoomFactor 1
 	Weapon.ZoomSpread 1
-	// full damage up to (meters), linear down to the second distance, never below the fraction
+	// Weapon.Falloff near, far, fraction (meters): full damage up to near, blending to fraction x
+	// damage at far and beyond. Under 1 is falloff; over 1 is reverse falloff (damage climbs).
 	Weapon.Falloff 1000, 1000, 1
+	// How far bullets go, in map units (32 per meter). Doom's MISSILERANGE: 2048 units, about 64 m.
+	// A_FireBullets' 7th argument overrides it per shot, like GZDoom.
+	Weapon.Range 2048
 }
