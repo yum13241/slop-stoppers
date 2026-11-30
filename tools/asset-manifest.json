@@ -1,0 +1,26 @@
+{
+	"comment": "Which files from graphics/*.zip end up in public/game/models. Lengths are in meters along the barrel; rotate is degrees XYZ applied before normalizing so the muzzle points -Z.",
+	"packs": {
+		"fpsguns": { "zip": "graphics/Animated FPS Guns - Jun 2018-20261129T195912Z-1-001.zip", "root": "Animated FPS Guns - Jun 2018", "author": "Quaternius", "license": "CC0-1.0", "stripRootMotion": true },
+		"ugp": { "zip": "graphics/Ultimate Gun Pack - July 2019-20261129T195922Z-1-001.zip", "root": "Ultimate Gun Pack - July 2019", "author": "Quaternius", "license": "CC0-1.0", "linearColors": true },
+		"blaster": { "zip": "graphics/kenney_blaster-kit_2.1.zip", "root": "", "author": "Kenney", "license": "CC0-1.0" },
+		"blocky": { "zip": "graphics/kenney_blocky-characters_20.zip", "root": "", "author": "Kenney", "license": "CC0-1.0" },
+		"smoke": { "zip": "graphics/kenney_smoke-particles.zip", "root": "", "author": "Kenney", "license": "CC0-1.0" }
+	},
+	"fbx": [
+		{ "out": "weapons/1911.glb", "pack": "fpsguns", "file": "FBX/Pistol.fbx", "length": 0.22, "rotate": [0, 90, 0] },
+		{ "out": "weapons/awm.glb", "pack": "fpsguns", "file": "FBX/SniperRifle.fbx", "length": 1.15, "rotate": [0, 0, 0] },
+		{ "out": "weapons/sks.glb", "pack": "fpsguns", "file": "FBX/Rifle.fbx", "length": 1.1, "rotate": [0, 0, 0] },
+		{ "out": "weapons/ak47.glb", "pack": "ugp", "file": "FBX/AssaultRifle_1.fbx", "length": 0.88, "rotate": [0, 90, 0] },
+		{ "out": "weapons/doubleshotgun.glb", "pack": "ugp", "file": "FBX/Shotgun_SawedOff.fbx", "length": 0.55, "rotate": [0, 90, 0] },
+		{ "out": "weapons/mp40.glb", "pack": "ugp", "file": "FBX/SubmachineGun_3.fbx", "length": 0.63, "rotate": [0, 90, 0] },
+		{ "out": "weapons/famas.glb", "pack": "ugp", "file": "FBX/Bullpup_1.fbx", "length": 0.76, "rotate": [0, 90, 0] }
+	],
+	"images": [],
+	"copy": [
+		{ "out": "pickups/grenade.glb", "pack": "blaster", "file": "Models/GLB format/grenade-a.glb" },
+		{ "out": "pickups/crate.glb", "pack": "blaster", "file": "Models/GLB format/crate-small.glb" },
+		{ "out": "pickups/Textures/colormap.png", "pack": "blaster", "file": "Models/GLB format/Textures/colormap.png" },
+		{ "out": "players/", "pack": "blocky", "glob": "Models/GLB format/" }
+	]
+}

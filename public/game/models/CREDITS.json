@@ -1,0 +1,278 @@
+[
+	{
+		"out": "weapons/1911.glb",
+		"source": "Animated FPS Guns - Jun 2018/FBX/Pistol.fbx",
+		"author": "Quaternius",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/awm.glb",
+		"source": "Animated FPS Guns - Jun 2018/FBX/SniperRifle.fbx",
+		"author": "Quaternius",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/sks.glb",
+		"source": "Animated FPS Guns - Jun 2018/FBX/Rifle.fbx",
+		"author": "Quaternius",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/ak47.glb",
+		"source": "Ultimate Gun Pack - July 2019/FBX/AssaultRifle_1.fbx",
+		"author": "Quaternius",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/doubleshotgun.glb",
+		"source": "Ultimate Gun Pack - July 2019/FBX/Shotgun_SawedOff.fbx",
+		"author": "Quaternius",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/mp40.glb",
+		"source": "Ultimate Gun Pack - July 2019/FBX/SubmachineGun_3.fbx",
+		"author": "Quaternius",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/famas.glb",
+		"source": "Ultimate Gun Pack - July 2019/FBX/Bullpup_1.fbx",
+		"author": "Quaternius",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "pickups/grenade.glb",
+		"source": "Models/GLB format/grenade-a.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "pickups/crate.glb",
+		"source": "Models/GLB format/crate-small.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "pickups/Textures/colormap.png",
+		"source": "Models/GLB format/Textures/colormap.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-a.glb",
+		"source": "Models/GLB format/character-a.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-b.glb",
+		"source": "Models/GLB format/character-b.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-c.glb",
+		"source": "Models/GLB format/character-c.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-d.glb",
+		"source": "Models/GLB format/character-d.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-e.glb",
+		"source": "Models/GLB format/character-e.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-f.glb",
+		"source": "Models/GLB format/character-f.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-g.glb",
+		"source": "Models/GLB format/character-g.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-h.glb",
+		"source": "Models/GLB format/character-h.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-i.glb",
+		"source": "Models/GLB format/character-i.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-j.glb",
+		"source": "Models/GLB format/character-j.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-k.glb",
+		"source": "Models/GLB format/character-k.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-l.glb",
+		"source": "Models/GLB format/character-l.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-m.glb",
+		"source": "Models/GLB format/character-m.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-n.glb",
+		"source": "Models/GLB format/character-n.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-o.glb",
+		"source": "Models/GLB format/character-o.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-p.glb",
+		"source": "Models/GLB format/character-p.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-q.glb",
+		"source": "Models/GLB format/character-q.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/character-r.glb",
+		"source": "Models/GLB format/character-r.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-a.png",
+		"source": "Models/GLB format/Textures/texture-a.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-b.png",
+		"source": "Models/GLB format/Textures/texture-b.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-c.png",
+		"source": "Models/GLB format/Textures/texture-c.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-d.png",
+		"source": "Models/GLB format/Textures/texture-d.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-e.png",
+		"source": "Models/GLB format/Textures/texture-e.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-f.png",
+		"source": "Models/GLB format/Textures/texture-f.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-g.png",
+		"source": "Models/GLB format/Textures/texture-g.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-h.png",
+		"source": "Models/GLB format/Textures/texture-h.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-i.png",
+		"source": "Models/GLB format/Textures/texture-i.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-j.png",
+		"source": "Models/GLB format/Textures/texture-j.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-k.png",
+		"source": "Models/GLB format/Textures/texture-k.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-l.png",
+		"source": "Models/GLB format/Textures/texture-l.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-m.png",
+		"source": "Models/GLB format/Textures/texture-m.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-n.png",
+		"source": "Models/GLB format/Textures/texture-n.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-o.png",
+		"source": "Models/GLB format/Textures/texture-o.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-p.png",
+		"source": "Models/GLB format/Textures/texture-p.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-q.png",
+		"source": "Models/GLB format/Textures/texture-q.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "players/Textures/texture-r.png",
+		"source": "Models/GLB format/Textures/texture-r.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	}
+]
