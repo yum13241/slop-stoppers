@@ -123,7 +123,7 @@ export class Room extends DurableObject<Env>
 		};
 		const defs = await loadDecorate("decorate.txt", read);
 		const { classes } = compileClasses(defs, { knownActions: KNOWN_WEAPON_ACTIONS, constants: WEAPON_CONSTANTS });
-		return new GameServer(classes, rangeArena(), { selectEmpty: rules?.selectEmpty === true, autoSwitch: rules?.autoSwitch === true, dummies: rules?.dummies === true });
+		return new GameServer(classes, rangeArena(), { selectEmpty: rules?.selectEmpty === true, autoSwitch: rules?.autoSwitch === true, dummies: rules?.dummies === true, inputBatch: rules?.inputBatch === 1 ? 1 : 2 });
 	}
 
 	private startTicking(): void

@@ -24,8 +24,6 @@ import { Viewmodel } from "./viewmodel";
 
 const BASE_FOV = 74;
 const TIC = 1 / TICRATE;
-/** Inputs per message: two tics' worth, which halves the messages a room is billed for. */
-const INPUTS_PER_MESSAGE = 2;
 /**
  * How far behind the newest snapshot everyone else is drawn, in tics, adapts to how unevenly
  * snapshots arrive: at least one (something to interpolate towards), plus enough to cover the
@@ -89,7 +87,14 @@ export async function startGame(): Promise<void>
 	const name = params.get("name") ?? "Player";
 	const room = params.get("room");
 	// Only count when you open the room (or play offline). Offline you get the dummies to shoot at.
-	const requestedRules: RoomRules = { selectEmpty: params.has("selectempty"), autoSwitch: params.has("autoswitch"), dummies: room ? params.has("dummies") : !params.has("nodummies") };
+	const requestedRules: RoomRules = {
+		selectEmpty: params.has("selectempty"),
+		autoSwitch: params.has("autoswitch"),
+		dummies: room ? params.has("dummies") : !params.has("nodummies"),
+		inputBatch: params.get("inputs") === "1" ? 1 : 2,
+	};
+	/** Inputs per message, from the room's rules. */
+	let inputBatch = 2;
 
 	// Your player, as predicted. Created by the server's welcome, started by its first snapshot.
 	let me: PlayerSim | null = null;
@@ -147,6 +152,7 @@ export async function startGame(): Promise<void>
 			case "welcome":
 				myId = message.id;
 				me = new PlayerSim(defs.classes, message.rules, message.seed);
+				inputBatch = message.rules.inputBatch === 1 ? 1 : 2;
 				started = false;
 				status = connection.label;
 				break;
@@ -518,7 +524,7 @@ export async function startGame(): Promise<void>
 		predicted.set(input.seq, me.save());
 		unacked.push(input);
 		outgoing.push(input);
-		if (outgoing.length >= INPUTS_PER_MESSAGE)
+		if (outgoing.length >= inputBatch)
 		{
 			connection.send({ t: "input", inputs: outgoing });
 			outgoing = [];
@@ -654,7 +660,7 @@ export async function startGame(): Promise<void>
 		{
 			lines.push("", "name                  frags  deaths");
 			for (const p of [...scoreboard].sort((a, b) => b.frags - a.frags || a.deaths - b.deaths))
-				lines.push(`${(p.id === myId ? `${p.name} (you)` : p.name).padEnd(22)}${String(p.frags).padStart(5)}${String(p.deaths).padStart(8)}`);
+				lines.push(`${(p.id === myId ? `${p.name} (you)` : p.name).padEnd(22)}${String(p.frags).padStart(5)}${String(p.deaths).padStart(8)}${p.lagging ? "   lagging" : ""}`);
 		}
 		lines.push("", "click to look  WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  1-7 weapons  R reload  Tab scores  H hand  B blood  F5 reload weapon files (offline)", ...defs.warnings.slice(0, 4));
 		return lines.join("\n");

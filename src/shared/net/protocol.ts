@@ -48,6 +48,11 @@ export interface RoomRules
 	autoSwitch: boolean;
 	/** The practice dummies standing in the range. */
 	dummies: boolean;
+	/**
+	 * Inputs per message, 1 or 2. Two (the default) halves the messages the room is billed for;
+	 * one arrives more evenly, so everyone sees you a tic or so sooner.
+	 */
+	inputBatch: number;
 }
 
 export type ClientMessage =
@@ -76,6 +81,8 @@ export interface PlayerSnapshot
 	dummy: boolean;
 	/** Meters per second, horizontal: picks the walk or idle animation. */
 	speed: number;
+	/** No input from them for a while: frozen on everyone's screen, connection trouble (or a lag switch). */
+	lagging: boolean;
 }
 
 export type GameEvent =

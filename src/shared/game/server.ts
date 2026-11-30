@@ -10,6 +10,14 @@
 // connection hiccups and it backs up, two inputs a tic drain it. Never faster than one a tic on
 // average, though, so a hacked client can't run faster than everyone else. How much cushion each
 // player gets depends on how evenly their own inputs arrive: a steady connection keeps one or two.
+//
+// Lag switches: cutting your connection to vanish, then letting the inputs through in a burst.
+// You can't move faster than real time to catch up, and while cut off you stand still where the
+// server last had you, so the only thing left to gain is shots fired during the cut, which would
+// be rewound to what you saw. So the server times each input against when that player's inputs
+// normally arrive, and anything later than normal jitter gets no extra rewind: those shots are
+// checked against where everyone was much nearer to now. High ping isn't affected; it's late
+// all the time, not suddenly.
 import { ClassInfo } from "../defs/compile";
 import { ClientMessage, GameEvent, NetInput, PlayerSnapshot, RoomRules, ServerMessage, SNAPSHOT_INTERVAL } from "../net/protocol";
 import { damageScale, WeaponEvent } from "../sim/weapons";
@@ -33,6 +41,10 @@ const MIN_CUSHION = 2;
 const MAX_CUSHION = 6;
 /** Inputs remembered for timing a player's connection: two seconds' worth. */
 const TIMING_WINDOW = 70;
+/** How much later than usual an input can run before its shots stop getting the extra rewind. */
+const LATE_GRACE = 4;
+/** Without an input for this long, a player shows as lagging. */
+const LAGGING_TICS = 10;
 /** More than this many waiting (a second's worth), and the oldest are thrown away. */
 const MAX_QUEUE = 35;
 /** How far back a shot may rewind everyone else, in tics (0.6 s): past that, high ping pays. */
@@ -70,6 +82,9 @@ interface ServerPlayer
 	queueLengths: number[];
 	/** Arrival tic minus seq for recent inputs: how evenly they come (sets the cushion). */
 	arrivals: number[];
+	/** Run tic minus seq for recent inputs: the usual delay, to spot inputs held back. */
+	runs: number[];
+	lastArrival: number;
 	budget: number;
 	outbox: GameEvent[];
 	/** Where a dummy stands; players spawn at the arena's spawn spots. */
@@ -140,6 +155,7 @@ export class GameServer
 					player.lastQueued = input.seq;
 					player.queue.push(input);
 					remember(player.arrivals, this.tick - input.seq);
+					player.lastArrival = this.tick;
 				}
 				while (player.queue.length > MAX_QUEUE)
 				{
@@ -203,6 +219,7 @@ export class GameServer
 				id: p.id, name: p.name, x: round(pos.x), y: round(pos.y), z: round(pos.z), yaw: round(p.sim.yaw), pitch: round(p.sim.pitch),
 				health: p.health, alive: p.sim.alive, weapon: p.sim.weapon.ready?.info.name ?? null, frags: p.frags, deaths: p.deaths,
 				life: p.life, dummy: p.dummy, speed: round(p.sim.mover.horizontalSpeed),
+				lagging: !p.dummy && this.tick - p.lastArrival > LAGGING_TICS,
 			};
 		});
 		const events = player.outbox.splice(0);
@@ -214,7 +231,7 @@ export class GameServer
 		const id = this.nextId++;
 		const player: ServerPlayer = {
 			id, name, sim: new PlayerSim(this.classes, this.rules, id), health: MAX_HEALTH, frags: 0, deaths: 0, life: 0, dummy,
-			respawnAt: 0, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], budget: INPUT_BUDGET, outbox: [], home: null,
+			respawnAt: 0, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], runs: [], lastArrival: 0, budget: INPUT_BUDGET, outbox: [], home: null,
 		};
 		this.players.set(id, player);
 		return player;
@@ -249,6 +266,12 @@ export class GameServer
 	private runInput(player: ServerPlayer, input: NetInput): void
 	{
 		player.lastSeq = input.seq;
+		// Late compared with this player's usual: held back (a lag switch, or a bad hiccup). Its shots
+		// only get the rewind an on-time input would have had, plus some jitter.
+		const delay = this.tick - input.seq;
+		const late = player.runs.length > 0 ? delay - Math.min(...player.runs) : 0;
+		remember(player.runs, delay);
+		const viewTick = input.viewTick + Math.max(0, late - LATE_GRACE);
 		const clean = sanitizeInput(input);
 		const pressed = (clean.fire && !player.held.fire) || (clean.jump && !player.held.jump);
 		player.held = { fire: clean.fire, jump: clean.jump };
@@ -259,7 +282,7 @@ export class GameServer
 			return;
 		}
 		for (const event of player.sim.step(clean, this.arena.solids))
-			this.weaponEvent(player, event, input.viewTick);
+			this.weaponEvent(player, event, viewTick);
 	}
 
 	private weaponEvent(shooter: ServerPlayer, event: WeaponEvent, viewTick: number): void

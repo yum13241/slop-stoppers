@@ -9,7 +9,7 @@ import { NetInput, PredictedState, ServerMessage } from "../src/shared/net/proto
 import { KNOWN_WEAPON_ACTIONS, WEAPON_CONSTANTS } from "../src/shared/sim/weapons";
 
 let classes: Map<string, ClassInfo>;
-const rules = { selectEmpty: false, autoSwitch: false, dummies: false };
+const rules = { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2 };
 
 beforeAll(async () =>
 {
@@ -166,6 +166,70 @@ describe("game server", () =>
 		for (let i = 0; i < 20; i++)
 			shooter.tic();
 		expect(shooter.tic({ fire: true, viewTick: server.tick }).events.filter((e) => e.e === "hit")).toHaveLength(0);
+	});
+
+	it("doesn't rewind shots that a lag switch held back, but does for steady high ping", () =>
+	{
+		// Each case: the target stood in front of the shooter, then moved away, and the shot aimed
+		// where the shooter's screen showed it reaches the server about 15 tics later: fired late
+		// on a steady connection, fired at once but seen 15 tics late (high ping), or fired at once
+		// and held back 15 tics (a lag switch).
+		const shoot = (how: "steady" | "lagSwitch" | "highPing") =>
+		{
+			const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
+			const shooter = new Client(server, shooterId!);
+			// High ping: every input arrives (and is drawn) 15 tics old, consistently.
+			const lag = how === "highPing" ? 15 : 0;
+			const send = (extra: Partial<NetInput> = {}) => server.receive(shooterId!, { t: "input", inputs: [input(shooter.seq++, { viewTick: server.tick - lag, ...extra })] });
+			for (let i = 0; i < 40; i++)
+			{
+				send();
+				server.step();
+			}
+			place(server, targetId!, 0, 0);
+			const sawItAt = server.tick;
+			place(server, targetId!, 5, 0);
+			if (how === "lagSwitch")
+			{
+				// Nothing gets through for 15 tics, then everything at once, the shot last.
+				const held: NetInput[] = [];
+				for (let i = 0; i < 15; i++)
+				{
+					held.push(input(shooter.seq++, { viewTick: server.tick }));
+					server.step();
+				}
+				held.push(input(shooter.seq++, { fire: true, viewTick: sawItAt }));
+				server.receive(shooterId!, { t: "input", inputs: held });
+			}
+			else
+			{
+				while (server.tick < sawItAt + 15)
+				{
+					send();
+					server.step();
+				}
+				send({ fire: true, viewTick: sawItAt });
+			}
+			const events = [];
+			for (let i = 0; i < 40; i++)
+			{
+				server.step();
+				events.push(...snap(server, shooterId!).events);
+			}
+			return events.filter((e) => e.e === "hit").length;
+		};
+		expect([shoot("steady"), shoot("highPing"), shoot("lagSwitch")]).toEqual([1, 1, 0]);
+	});
+
+	it("flags a player whose inputs have stopped coming as lagging", () =>
+	{
+		const { server, ids: [a, b] } = room("A", "B");
+		const client = new Client(server, a!);
+		for (let i = 0; i < 20; i++)
+			client.tic();
+		const lagging = (id: number) => snap(server, a!).players.find((p) => p.id === id)!.lagging;
+		expect(lagging(a!)).toBe(false);
+		expect(lagging(b!)).toBe(true);
 	});
 
 	it("kills and counts the frag; the dead respawn on a fresh fire or jump, after a second", () =>

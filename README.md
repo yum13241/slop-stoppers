@@ -18,7 +18,7 @@ npm run dev      # http://localhost:5173
   after you edit them.
 - `/?room=CODE&name=You` joins room CODE (4-12 letters or digits) on the same arena; whoever has the
   code can join. The first one in sets the room's rules from their URL: `?selectempty`,
-  `?autoswitch`, `?dummies`. Offline, `?nodummies` removes the dummies and `?lag=150` fakes a
+  `?autoswitch`, `?dummies`, `?inputs=1`. Offline, `?nodummies` removes the dummies and `?lag=150` fakes a
   150 ms round trip.
 - `/?gallery` shows every converted model side by side, for checking new assets.
 - `?scale=0.5` renders at half resolution, for weak GPUs.
@@ -120,7 +120,8 @@ The room's Durable Object runs `GameServer` (`src/shared/game/server.ts`), which
 everything: movement, weapons, hits, health, deaths and respawns. The offline range runs the very
 same class in the page, so playing offline tests the netcode too.
 
-- Clients send their input for every tic, two tics per message.
+- Clients send their input for every tic, two tics per message (`?inputs=1` when opening a room
+  sends one: others see you a tic or so sooner, but the room is billed for twice the messages).
 - The server queues each player's inputs and runs one per tic, so everyone moves evenly however
   their inputs arrive (in pairs, or in clumps from a slow machine). Each client runs its clock up
   to 4% fast or slow to keep about one input waiting there: enough not to run dry, little enough
@@ -135,6 +136,12 @@ same class in the page, so playing offline tests the netcode too.
   input says which tic you were looking at, and the server rewinds everyone to it (up to 0.6 s)
   when it checks that tic's shots, so you hit what you aimed at on your screen. The HUD's "hits"
   shows server-confirmed hits against the ones your screen showed; they should match.
+- Lag switches (cutting your connection, then letting it all through at once) don't pay. You
+  can't catch up faster than real time, while cut off you stand still where everyone can shoot
+  you, and the server times every input against when that player's inputs usually arrive:
+  anything more than about 0.1 s later than usual gets no extra rewind, so those shots miss.
+  Steady high ping keeps its full rewind. Players whose inputs have stopped show as lagging on
+  the scoreboard.
 - Wall impacts from your own shots show at once; blood and damage numbers wait for the server.
 - Dying works like Doom's deathmatch: your view sinks to the floor, and you respawn by pressing fire
   or jump, after a second so the trigger you were holding doesn't do it. The button you respawned
