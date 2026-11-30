@@ -16,7 +16,7 @@ npm run dev      # http://localhost:5173
   RMB alt-fire (or zoom), Z zoom, R reload, 1-7 or the wheel to switch weapons, H hand, B blood
   color, **F5 reloads the weapon files and models** after you edit them.
 - `/?gallery` shows every converted model side by side, for checking new assets.
-- `?scale=0.5` renders at half resolution (for the weak laptops).
+- `?scale=0.5` renders at half resolution, for weak GPUs.
 - `?blood=purple` (or B in the range) turns blood purple, for events where red is too much.
 
 ```sh
@@ -54,7 +54,8 @@ It reads like GZDoom's DECORATE, with these differences:
 - `A_FireBullets(h, v, count, damage)`: the damage is exactly what you write. Add
   `FBF_DOOMDAMAGE` to the flags for Doom's ×1d3 roll. The first-shot rule is GZDoom's: one bullet
   with `refire == 0` is exact, and `-1` bullets always gets spread.
-- Default `A_Raise`/`A_Lower` speed is 12 (Slick'n Smooth's default), not 6.
+- Default `A_Raise`/`A_Lower` speed is 12, not Doom's 6, so a full weapon switch takes about half
+  a second instead of nearly one.
 - `A_WeaponReady(WRF_NOFIRE)` opens a switch window that stays open until the weapon reaches a
   full `A_WeaponReady` again.
 - Reloading is built in, modeled on RRWM's (see below).
@@ -74,7 +75,7 @@ It reads like GZDoom's DECORATE, with these differences:
 
 ## Reloading
 
-Modeled on RRWM (the reload library Slick'n Smooth uses), built into `Weapon` instead of a
+Modeled on RRWM, a reloading library for GZDoom weapons, built into `Weapon` instead of a
 `ReloadableWeapon` base class:
 
 - `Weapon.ClipCapacity N` gives a weapon a clip. Without one, it fires straight from the ammo pool,

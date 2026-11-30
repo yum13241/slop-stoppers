@@ -219,7 +219,8 @@ for (const entry of manifest.fbx)
 	credits.push({ out: entry.out, source: `${pack.root}/${entry.file}`, author: pack.author, license: pack.license });
 }
 
-// The packs ship 512px PNGs; a 64px sprite is plenty for a puff and keeps the 4 GB laptops happy.
+// The packs ship 512px PNGs. Small effect sprites don't need that much, and smaller textures save
+// memory on low-end GPUs; each entry picks its own size.
 for (const entry of manifest.images ?? [])
 {
 	const pack = manifest.packs[entry.pack];

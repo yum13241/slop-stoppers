@@ -82,7 +82,7 @@ function parsePrimary(stream: TokenStream): Expr
 	stream.fail(`expected a value but found '${token.text || "end of file"}'`, token);
 }
 
-/** Parses "(a, b, c)" — the opening paren must be next. */
+/** Parses "(a, b, c)". The opening paren must be next. */
 export function parseArgs(stream: TokenStream): Expr[]
 {
 	stream.expectPunct("(");

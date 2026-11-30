@@ -9,7 +9,7 @@ import { SimRandom } from "./random";
 export const TICRATE = 35;
 export const WEAPON_TOP = 32;
 export const WEAPON_BOTTOM = 128;
-/** Slick'n Smooth's MWS_switchspeed default; Doom's is 6. Units per tic, 96 units top to bottom. */
+/** Twice Doom's 6, so a switch (96 units down, then up) takes about half a second. Units per tic. */
 export const DEFAULT_SWITCH_SPEED = 12;
 /** Doom's MISSILERANGE: how far a bullet goes before it simply stops existing. Map units (32 per meter). */
 export const MISSILE_RANGE = 32 * 64;
