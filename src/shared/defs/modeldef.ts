@@ -1,0 +1,266 @@
+// MODELDEF-like mapping from DECORATE sprite+frame to a glTF model and animation clip.
+// Like GZDoom, a class may have several Model blocks (say, one for the first-person view and
+// one for the pickup), each with its own placement. Our additions: Material colors, clip-based
+// Frame lines, and Frame <sprite> <frames> -1 to hide the model and fall back to sprites.
+import { DefsError, TokenStream, tokenize } from "./lexer";
+
+export interface FrameBinding
+{
+	/** Index into ModelDef.models, or -1 for "no model on this frame". */
+	modelIndex: number;
+	/** Animation clip to play; "" means the bind pose. */
+	clip: string;
+	/** Where the clip starts when the frame begins and the clip isn't already playing. */
+	startTic: number;
+	speed: number;
+	line: number;
+}
+
+export interface ModelDef
+{
+	className: string;
+	path: string;
+	models: Map<number, string>;
+	scale: [number, number, number];
+	offset: [number, number, number];
+	/** Placement when the gun is centered (Doom/Quake style); falls back to offset. */
+	centerOffset: [number, number, number] | null;
+	angleOffset: number;
+	pitchOffset: number;
+	rollOffset: number;
+	/** Material name -> 0xRRGGBB, so guns from different packs share one palette. */
+	materials: Map<string, number>;
+	/** "SPRITE:F" -> binding. Sprite names keep their case-insensitive uppercase form. */
+	frames: Map<string, FrameBinding>;
+	flags: Set<string>;
+	file: string;
+	line: number;
+}
+
+export function frameKey(sprite: string, frame: string): string
+{
+	return `${sprite.toUpperCase()}:${frame.toUpperCase()}`;
+}
+
+export interface ModelDefFile
+{
+	models: ModelDef[];
+	/** Top-level Material lines: a palette every model uses unless its own block overrides a name. */
+	materials: Map<string, number>;
+}
+
+export function parseModelDef(source: string, file: string): ModelDefFile
+{
+	const stream = new TokenStream(tokenize(source, file));
+	const defs: ModelDef[] = [];
+	const materials = new Map<string, number>();
+
+	while (!stream.atEnd())
+	{
+		if (stream.acceptWord("material"))
+		{
+			const name = stream.expectString("a material name").text;
+			stream.acceptWord("color");
+			materials.set(name, parseColor(stream));
+			continue;
+		}
+
+		if (!stream.isWord("model"))
+			stream.fail(`expected 'Model <ClassName> {' or 'Material "name" Color "RRGGBB"' but found '${stream.peek().text}'`);
+		const start = stream.next();
+		const def: ModelDef = {
+			className: stream.expectIdent("a class name").text,
+			path: "",
+			models: new Map(),
+			scale: [1, 1, 1],
+			offset: [0, 0, 0],
+			centerOffset: null,
+			angleOffset: 0,
+			pitchOffset: 0,
+			rollOffset: 0,
+			materials: new Map(),
+			frames: new Map(),
+			flags: new Set(),
+			file,
+			line: start.line,
+		};
+		stream.expectPunct("{");
+		parseBody(stream, def);
+		defs.push(def);
+	}
+
+	return { models: defs, materials };
+}
+
+function number(stream: TokenStream, what: string): number
+{
+	const negative = stream.acceptPunct("-");
+	const token = stream.next();
+	if (token.kind !== "number")
+		stream.fail(`expected ${what} but found '${token.text}'`, token);
+	return negative ? -token.value : token.value;
+}
+
+function vector(stream: TokenStream, what: string): [number, number, number]
+{
+	const x = number(stream, what);
+	stream.acceptPunct(",");
+	const y = number(stream, what);
+	stream.acceptPunct(",");
+	const z = number(stream, what);
+	return [x, y, z];
+}
+
+function parseColor(stream: TokenStream): number
+{
+	const token = stream.next();
+	const text = token.kind === "string" || token.kind === "ident" ? token.text : token.kind === "number" ? token.text : "";
+	const hex = text.replace(/^#/, "").replace(/\s+/g, "");
+	if (!/^[0-9A-Fa-f]{6}$/.test(hex))
+		stream.fail(`expected a color like "B5703A" but found '${token.text}'`, token);
+	return parseInt(hex, 16);
+}
+
+function parseBody(stream: TokenStream, def: ModelDef): void
+{
+	while (!stream.acceptPunct("}"))
+	{
+		if (stream.atEnd())
+			stream.fail(`Model ${def.className} is missing its closing '}'`);
+
+		const keyword = stream.expectIdent("a MODELDEF keyword");
+		switch (keyword.text.toLowerCase())
+		{
+			case "path":
+				def.path = stream.expectString("a folder").text.replace(/\/+$/, "");
+				break;
+
+			case "model":
+			{
+				const index = number(stream, "a model index");
+				def.models.set(index, stream.expectString("a model file").text);
+				break;
+			}
+
+			case "skin":
+			case "surfaceskin":
+				// glTF carries its own textures; accept the line so GZDoom-style files still load.
+				while (stream.onSameLine())
+					stream.next();
+				break;
+
+			case "scale":
+				def.scale = vector(stream, "a scale");
+				break;
+
+			case "offset":
+				def.offset = vector(stream, "an offset");
+				break;
+
+			case "centeroffset":
+				def.centerOffset = vector(stream, "an offset");
+				break;
+
+			case "zoffset":
+				def.offset[2] = number(stream, "an offset");
+				break;
+
+			case "angleoffset":
+				def.angleOffset = number(stream, "an angle");
+				break;
+
+			case "pitchoffset":
+				def.pitchOffset = number(stream, "an angle");
+				break;
+
+			case "rolloffset":
+				def.rollOffset = number(stream, "an angle");
+				break;
+
+			case "material":
+			{
+				const name = stream.expectString("a material name").text;
+				stream.acceptWord("color");
+				def.materials.set(name, parseColor(stream));
+				break;
+			}
+
+			case "frame":
+			case "frameindex":
+				parseFrame(stream, def, keyword.text.toLowerCase() === "frameindex");
+				break;
+
+			default:
+				// GZDoom flags (INHERITACTORPITCH etc.) are bare words on their own.
+				if (/^[A-Z_]+$/.test(keyword.text))
+				{
+					def.flags.add(keyword.text);
+					break;
+				}
+				stream.fail(`unknown MODELDEF keyword '${keyword.text}'`, keyword);
+		}
+	}
+}
+
+function parseFrame(stream: TokenStream, def: ModelDef, byIndex: boolean): void
+{
+	const line = stream.previous().line;
+	const spriteToken = stream.next();
+	if (spriteToken.kind !== "ident" && spriteToken.kind !== "string")
+		stream.fail(`expected a sprite name but found '${spriteToken.text}'`, spriteToken);
+	const framesToken = stream.next();
+	if (framesToken.kind !== "ident" && framesToken.kind !== "string")
+		stream.fail(`expected frame letters but found '${framesToken.text}'`, framesToken);
+	const frames = framesToken.text.toUpperCase();
+	if (!/^[A-Z\[\]\\]+$/.test(frames))
+		stream.fail(`'${frames}' isn't valid frame letters`, framesToken);
+
+	const modelIndex = number(stream, "a model index");
+	if (modelIndex !== -1 && !def.models.has(modelIndex))
+		stream.fail(`model index ${modelIndex} has no 'Model ${modelIndex} "file"' line above it`, spriteToken);
+
+	let clip = "";
+	let startTic = 0;
+	let speed = 1;
+
+	if (modelIndex !== -1)
+	{
+		if (byIndex)
+		{
+			// GZDoom keyframe numbers don't exist in glTF; the frame shows the bind pose.
+			number(stream, "a frame index");
+		}
+		else
+		{
+			clip = stream.expectString("an animation clip name (\"\" for none)").text;
+			if (stream.onSameLine() && (stream.peek().kind === "number" || stream.isPunct("-")))
+				startTic = number(stream, "a starting tic");
+		}
+		if (stream.onSameLine() && stream.acceptWord("speed"))
+			speed = number(stream, "a speed multiplier");
+	}
+
+	for (const frame of frames)
+	{
+		const key = frameKey(spriteToken.text, frame);
+		if (def.frames.has(key))
+			throw new DefsError(`${spriteToken.text} ${frame} is already mapped in this Model block`, def.file, line);
+		def.frames.set(key, { modelIndex, clip, startTic, speed, line });
+	}
+}
+
+/** Several Model blocks can cover the same class; this finds the one mapping a given frame. */
+export function findBinding(defs: readonly ModelDef[], className: string, sprite: string, frame: string): { def: ModelDef; binding: FrameBinding } | null
+{
+	const key = frameKey(sprite, frame);
+	const lower = className.toLowerCase();
+	for (const def of defs)
+	{
+		if (def.className.toLowerCase() !== lower)
+			continue;
+		const binding = def.frames.get(key);
+		if (binding)
+			return { def, binding };
+	}
+	return null;
+}
