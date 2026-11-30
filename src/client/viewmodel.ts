@@ -5,12 +5,14 @@ import * as THREE from "three";
 import { ClassInfo, CompiledState } from "../shared/defs/compile";
 import { findBinding, FrameBinding, ModelDef } from "../shared/defs/modeldef";
 import { PSprite, TICRATE, WEAPON_TOP, WeaponUser } from "../shared/sim/weapons";
-import { GameDefs, materialOverrides, modelUrl } from "./defs-loader";
+import { GameDefs, gameUrl, materialOverrides, modelUrl } from "./defs-loader";
 import { ModelInstance, ModelLibrary } from "./models";
 
 /** Doom HUD units to meters in front of the camera. Tuned by eye. */
 const UNIT = 0.004;
 const DEG = Math.PI / 180;
+/** Where the muzzle flash light sits, in camera space (meters); x follows the muzzle that fired. */
+const FLASH_LIGHT = new THREE.Vector3(0, -0.05, -0.6);
 
 /** Quake 2's "hand" setting. MODELDEF placements are written for center; the others shift and mirror. */
 export type Hand = "center" | "right" | "left";
@@ -39,8 +41,14 @@ interface Slot
 	def: ModelDef;
 	instance: ModelInstance;
 	holder: THREE.Group;
-	/** The barrel's end, in the holder's own coordinates, for tracers. */
-	muzzle: THREE.Vector3;
+	/** Each barrel's end, in the holder's own coordinates (MODELDEF Muzzle lines, or found from the model). */
+	muzzles: THREE.Vector3[];
+	/** How lit up each muzzle is: 1 when it fires, fading out over a couple of tics. */
+	glow: number[];
+	/** Fired since the last frame: shown at full strength once before it starts fading, so slow machines see it too. */
+	fresh: boolean[];
+	/** One MuzzleFlash image per muzzle, if the model has one. */
+	flashes: THREE.Sprite[];
 	clip: string;
 	playing: PlayingClip | null;
 }
@@ -91,8 +99,8 @@ export class Viewmodel
 	private shown: Slot | null = null;
 	private previous: Snapshot | null = null;
 	private current: Snapshot | null = null;
-	private flash = 0;
 	private readonly flashLight = new THREE.PointLight(0xffc070, 0, 1.5);
+	private readonly flashTextures = new Map<string, THREE.Texture>();
 
 	constructor(private defs: GameDefs, private readonly library: ModelLibrary)
 	{
@@ -102,7 +110,6 @@ export class Viewmodel
 		this.scene.add(key);
 		this.scene.add(this.camera);
 		this.camera.add(this.anchor);
-		this.flashLight.position.set(0, -0.05, -0.6);
 		this.camera.add(this.flashLight);
 	}
 
@@ -114,6 +121,7 @@ export class Viewmodel
 			slot.holder.removeFromParent();
 		this.loaded.clear();
 		this.shown = null;
+		this.flashTextures.clear();
 	}
 
 	/**
@@ -137,9 +145,24 @@ export class Viewmodel
 		}
 	}
 
-	muzzleFlash(): void
+	/**
+	 * A shot left the gun. rounds says which rounds of the clip it used (see the sim's flash
+	 * event); round N comes out of muzzle N mod the number of muzzles. Without it, all of them.
+	 */
+	muzzleFlash(rounds?: number[]): void
 	{
-		this.flash = 1;
+		const slot = this.shown;
+		if (!slot)
+			return;
+		const fired = rounds ? rounds.map((round) => round % slot.muzzles.length) : slot.muzzles.map((_, i) => i);
+		for (const index of fired)
+		{
+			slot.glow[index] = 1;
+			slot.fresh[index] = true;
+			const sprite = slot.flashes[index];
+			if (sprite)
+				sprite.material.rotation = Math.random() * Math.PI * 2;
+		}
 	}
 
 	/**
@@ -152,7 +175,7 @@ export class Viewmodel
 		if (!this.shown)
 			return null;
 		this.camera.updateMatrixWorld(true);
-		const local = this.shown.muzzle.clone().applyMatrix4(this.shown.holder.matrixWorld);
+		const local = this.shown.muzzles[0]!.clone().applyMatrix4(this.shown.holder.matrixWorld);
 		const distance = local.length();
 		const ndc = local.project(this.camera);
 		const direction = new THREE.Vector3(ndc.x, ndc.y, 0.5).unproject(worldCamera).sub(worldCamera.position).normalize();
@@ -192,8 +215,83 @@ export class Viewmodel
 			this.anchor.rotation.set(lerp(a.pitch, b.pitch) * DEG - drop * 1.2, side * lerp(a.yaw, b.yaw) * DEG, side * lerp(a.roll, b.roll) * DEG, "YXZ");
 		}
 
-		this.flash = Math.max(0, this.flash - dt * 14);
-		this.flashLight.intensity = this.flash * 3;
+		this.updateFlashes(dt);
+	}
+
+	/** Fades the muzzle glow, and puts the light where the shot came out. */
+	private updateFlashes(dt: number): void
+	{
+		const slot = this.shown;
+		if (!slot)
+		{
+			this.flashLight.intensity = 0;
+			return;
+		}
+		let total = 0;
+		const at = new THREE.Vector3();
+		slot.glow.forEach((glow, i) =>
+		{
+			const faded = slot.fresh[i] ? glow : Math.max(0, glow - dt * 14);
+			slot.fresh[i] = false;
+			slot.glow[i] = faded;
+			const sprite = slot.flashes[i];
+			if (sprite)
+			{
+				sprite.visible = faded > 0.02;
+				sprite.material.opacity = faded;
+			}
+			if (faded > 0)
+			{
+				at.addScaledVector(slot.muzzles[i]!, faded);
+				total += faded;
+			}
+		});
+		if (total === 0)
+		{
+			this.flashLight.intensity = 0;
+			return;
+		}
+		// The light stays where it always was, above the gun at arm's length (we see the gun from
+		// above, so that's where light has to come from for it to light up), but slides sideways
+		// to the barrel that fired, and with the hand setting.
+		at.divideScalar(total);
+		this.camera.updateMatrixWorld(true);
+		const muzzle = this.camera.worldToLocal(slot.holder.localToWorld(at));
+		this.flashLight.position.set(muzzle.x, FLASH_LIGHT.y, FLASH_LIGHT.z);
+		this.flashLight.intensity = Math.min(1, total) * 3;
+	}
+
+	private flashTexture(file: string): THREE.Texture
+	{
+		let texture = this.flashTextures.get(file);
+		if (!texture)
+		{
+			texture = new THREE.TextureLoader().load(gameUrl(file));
+			texture.colorSpace = THREE.SRGBColorSpace;
+			this.flashTextures.set(file, texture);
+		}
+		return texture;
+	}
+
+	private makeFlashes(def: ModelDef, holder: THREE.Group, muzzles: THREE.Vector3[]): THREE.Sprite[]
+	{
+		const flash = def.muzzleFlash;
+		if (!flash)
+			return [];
+		const texture = this.flashTexture(flash.file);
+		return muzzles.map((muzzle) =>
+		{
+			const material = new THREE.SpriteMaterial({ map: texture, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+			const sprite = new THREE.Sprite(material);
+			// The holder carries the model's Scale; undo it so MuzzleFlash's size is real meters.
+			sprite.scale.set(flash.size / def.scale[0], flash.size / def.scale[1], 1);
+			// Centered just past the muzzle, so the flash bursts out of it rather than sitting in it.
+			sprite.position.copy(muzzle).add(new THREE.Vector3(0, 0, -flash.size * 0.35 / def.scale[2]));
+			sprite.visible = false;
+			sprite.renderOrder = 1;
+			holder.add(sprite);
+			return sprite;
+		});
 	}
 
 	private bindingFor(weapon: ClassInfo, state: CompiledState, sprite: PSprite)
@@ -226,11 +324,12 @@ export class Viewmodel
 			{
 				const holder = new THREE.Group();
 				holder.add(instance.root);
-				const muzzle = findMuzzle(holder);
+				const muzzles = def.muzzles.length > 0 ? def.muzzles.map((m) => new THREE.Vector3(...m)) : [findMuzzle(holder)];
+				const flashes = this.makeFlashes(def, holder, muzzles);
 				holder.position.set(...def.offset);
 				holder.scale.set(...def.scale);
 				holder.rotation.set(def.pitchOffset * DEG, def.angleOffset * DEG, def.rollOffset * DEG, "YXZ");
-				const slot: Slot = { def, instance, holder, muzzle, clip: "", playing: null };
+				const slot: Slot = { def, instance, holder, muzzles, glow: muzzles.map(() => 0), fresh: muzzles.map(() => false), flashes, clip: "", playing: null };
 				this.loaded.set(key, slot);
 				return slot;
 			}));

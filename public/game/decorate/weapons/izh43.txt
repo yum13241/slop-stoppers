@@ -3,9 +3,9 @@
 //    each rolling Doom's 5 x 1d3 damage (200 on average point blank, 300 in theory). Kills ~94% of
 //    the time at 5 m, ~45% at 8 m.
 //  - AltFire: one barrel, 10 pellets, about half the damage, and you can follow up with the other
-//    barrel quickly, e.g. to finish someone off.
-//  - With one barrel loaded, Fire (or the reload key) reloads the empty one. Out of shells, only
-//    AltFire can fire that last barrel.
+//    barrel quickly, e.g. to finish someone off. Only that barrel flashes (MODELDEF's Muzzle
+//    lines), so you can see which one is still loaded.
+//  - With one barrel loaded, Fire fires it too. The reload key tops up the empty one instead.
 // No damage falloff: the spread is what limits its range, like in Doom. The reload is owed if you
 // switch away mid-reload (it starts again when you come back), but you can switch away (to finish
 // someone with the 1911) right after a shot.
@@ -13,9 +13,11 @@
 Weapon SS_IZH43 : SS_Weapon
 {
 	Tag "WM93"
+	// Each barrel is its own shot: one shell, one A_FireBullets. Fire with both loaded fires twice in
+	// the same tic, and with one loaded it fires that one. AltFire takes its shell from the same
+	// barrels; that's what having the same AmmoType2 means.
 	Weapon.AmmoType "SS_Shells"
-	Weapon.AmmoUse 2
-	// AltFire takes its shell from the same barrels; that's what having the same AmmoType2 means.
+	Weapon.AmmoUse 1
 	Weapon.AmmoType2 "SS_Shells"
 	Weapon.AmmoUse2 1
 	Weapon.ClipCapacity 2
@@ -39,12 +41,14 @@ Weapon SS_IZH43 : SS_Weapon
 		// rounded step by step: 1.53 s, as on the N64. Holding fire skips the last state (A_ReFire
 		// jumps as soon as it's entered, like Doom), so held refire is 48 tics: Doom 64's 1.37 s.
 		Fire:
+			IZH43 A 0 A_JumpIf(GetClipAmount() < 2, "OneBarrel")
 			IZH43 A 1
-			IZH43Fire A 5 { A_FireBullets(11.2, 7.1, 20, 5, "BulletPuff", FBF_USEAMMO | FBF_DOOMDAMAGE); A_WeaponRotate(-10, 0, 0); }
+			IZH43Fire A 5 { A_FireBullets(11.2, 7.1, 10, 5, "BulletPuff", FBF_USEAMMO | FBF_DOOMDAMAGE); A_FireBullets(11.2, 7.1, 10, 5, "BulletPuff", FBF_USEAMMO | FBF_DOOMDAMAGE); A_WeaponRotate(-10, 0, 0); }
 			IZH43 A 8 A_WeaponRotate(-4, 0, 0)
 			Goto Reload
 
 		AltFire:
+		OneBarrel:
 			IZH43 A 1
 			IZH43Fire A 5 { A_FireBullets(11.2, 7.1, 10, 5, "BulletPuff", FBF_USEAMMO | FBF_DOOMDAMAGE); A_WeaponRotate(-6, 0, 0); }
 			IZH43 A 0 A_JumpIf(GetClipAmount() == 0, "LastBarrel")

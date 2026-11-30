@@ -90,11 +90,12 @@ describe("weapon sim", () =>
 	it("lets the IZH43 switch away mid-cycle and owes the cycle when it comes back", () =>
 	{
 		const user = armed("SS_IZH43", "SS_1911");
+		// Both barrels: one shot each, in the same tic.
 		const shot = hitscans(run(user, firing, 3));
-		expect(shot).toHaveLength(1);
-		expect(shot[0]!.bullets).toHaveLength(20);
+		expect(shot).toHaveLength(2);
+		expect(shot.flatMap((s) => s.bullets)).toHaveLength(20);
 		// Doom's roll, per pellet: every pellet is 5, 10 or 15, and they aren't all the same.
-		const damages = shot[0]!.bullets.map((b) => b.damage);
+		const damages = shot.flatMap((s) => s.bullets).map((b) => b.damage);
 		expect(damages.every((d) => [5, 10, 15].includes(d))).toBe(true);
 		expect(new Set(damages).size).toBeGreaterThan(1);
 		run(user, idle, 10);
@@ -110,7 +111,7 @@ describe("weapon sim", () =>
 		expect(hitscans(run(user, firing, 3))).toHaveLength(0);
 		run(user, idle, 40);
 		expect(user.weapons.get("ss_izh43")!.clip).toBe(2);
-		expect(hitscans(run(user, firing, 3))).toHaveLength(1);
+		expect(hitscans(run(user, firing, 3))).toHaveLength(2);
 	});
 
 	// A_ReFire jumps the moment its state is entered (as in Doom), so the last 6 tics only pass when
@@ -152,7 +153,7 @@ describe("weapon sim", () =>
 		expect(user.ready!.clip).toBe(0);
 	});
 
-	it("reloads instead of firing a lone barrel on primary, one shell per empty barrel", () =>
+	it("fires a lone barrel on primary too, then reloads both, one shell each", () =>
 	{
 		const user = armed("SS_IZH43");
 		const shells = () => user.ammo.get("ss_shells")!;
@@ -160,29 +161,21 @@ describe("weapon sim", () =>
 		run(user, altFiring, 1);
 		run(user, idle, 20);
 		expect(user.ready!.clip).toBe(1);
-		expect(hitscans(run(user, firing, 1))).toHaveLength(0);
-		run(user, idle, 60);
-		expect(user.ready!.clip).toBe(2);
-		expect(shells()).toBe(before - 1);
-
-		// Both barrels again, so the next Fire is the full 20 pellets.
-		const both = hitscans(run(user, firing, 3));
-		expect(both).toHaveLength(1);
-		expect(both[0]!.bullets).toHaveLength(20);
-	});
-
-	it("can't fire a lone barrel on primary with no shells to reload, but AltFire can", () =>
-	{
-		const user = armed("SS_IZH43");
-		user.ammo.set("ss_shells", 0);
-		run(user, altFiring, 1);
-		run(user, idle, 20);
-		expect(hitscans(run(user, firing, 3))).toHaveLength(0);
-		run(user, idle, 2);
-		const lone = hitscans(run(user, altFiring, 1).concat(run(user, idle, 2)));
+		const lone = hitscans(run(user, firing, 3));
 		expect(lone).toHaveLength(1);
 		expect(lone[0]!.bullets).toHaveLength(10);
-		expect(user.ready!.clip).toBe(0);
+		run(user, idle, 60);
+		expect(user.ready!.clip).toBe(2);
+		expect(shells()).toBe(before - 2);
+	});
+
+	it("says which barrel each shot came from: right, then left, then both", () =>
+	{
+		const user = armed("SS_IZH43");
+		const flashes = (events: WeaponEvent[]) => events.flatMap((e) => (e.type === "flash" ? [e.rounds] : []));
+		expect(flashes(run(user, altFiring, 1).concat(run(user, idle, 20)))).toEqual([[1]]);
+		expect(flashes(run(user, altFiring, 1).concat(run(user, idle, 60)))).toEqual([[0]]);
+		expect(flashes(run(user, firing, 3))).toEqual([[1], [0]]);
 	});
 
 	it("reloads the empty barrel with the reload key, and ignores the key with both loaded", () =>
@@ -205,7 +198,7 @@ describe("weapon sim", () =>
 	{
 		const user = armed("SS_IZH43");
 		user.ammo.set("ss_shells", 0);
-		expect(hitscans(run(user, firing, 3))).toHaveLength(1);
+		expect(hitscans(run(user, firing, 3))).toHaveLength(2);
 		run(user, idle, 80);
 		expect(user.ready!.clip).toBe(0);
 		expect(hitscans(run(user, firing, 30))).toHaveLength(0);

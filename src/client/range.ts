@@ -245,7 +245,7 @@ export async function startRange(): Promise<void>
 				fireHitscan(event);
 				break;
 			case "flash":
-				viewmodel.muzzleFlash();
+				viewmodel.muzzleFlash(event.rounds);
 				break;
 			case "zoom":
 				zoom = event.factor;

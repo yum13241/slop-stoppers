@@ -94,8 +94,9 @@ Modeled on RRWM (the reload library Slick'n Smooth uses), built into `Weapon` in
 - Dry fire states: `DryFire`, `DryHold`, `DryFireCooldown` and their `DryAlt` versions.
 - `A_JumpIf(GetClipAmount() == 0, "Label")`. `invoker.GetClipAmount()` works too, and so do
   `GetClipCapacity()` and `CountInv("Type")`.
-- Unlike RRWM, a clip loads one round at a time even when a shot takes more, so a double-barrel
-  can hold one shell (`AmmoUse 2` for both barrels, `AmmoUse2 1` for one).
+- Unlike RRWM, a clip loads one round at a time even when a shot takes more (`AmmoUse 2`), so a
+  gun can be left holding an odd number. The IZH-43 does it the other way: each barrel is its
+  own one-shell shot, and Fire with both loaded calls `A_FireBullets` twice.
 
 ## Movement
 
@@ -128,8 +129,15 @@ Model SS_AWM                            // class name; several blocks per class 
 	Frame AWM A 0 ""                    // "" = rest pose
 	Frame AWMFire AB 0 "FireWOBullet" 0 Speed 1.1
 	Frame AWMScope A -1                 // -1 = no model
+	Muzzle -0.013 0.052 -0.275          // one per barrel, model meters (optional)
+	MuzzleFlash "models/sprites/muzzle-flash.png" 0.035
 }
 ```
+
+A gun with a clip fires round N from muzzle N mod the number of `Muzzle` lines, so a
+double-barrel's barrels flash one at a time. `MuzzleFlash` draws that image (size in meters) at
+each muzzle that fires; every gun's muzzle flash also lights it up from above, at the barrel that
+fired.
 
 A clip keeps playing across consecutive frames that name it; otherwise it starts at the given
 tic (default 0). The model files' own clips only move parts (bolt handle, slide, shells); whole-gun

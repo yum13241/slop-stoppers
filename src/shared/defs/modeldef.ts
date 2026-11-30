@@ -1,7 +1,8 @@
 // MODELDEF-like mapping from DECORATE sprite+frame to a glTF model and animation clip.
 // Like GZDoom, a class may have several Model blocks (say, one for the first-person view and
 // one for the pickup), each with its own placement. Our additions: Material colors, clip-based
-// Frame lines, and Frame <sprite> <frames> -1 to hide the model and fall back to sprites.
+// Frame lines, Frame <sprite> <frames> -1 to hide the model and fall back to sprites, and
+// Muzzle/MuzzleFlash for where shots come out and what they look like there.
 import { DefsError, isDigitName, TokenStream, tokenize } from "./lexer";
 
 export interface FrameBinding
@@ -28,6 +29,13 @@ export interface ModelDef
 	angleOffset: number;
 	pitchOffset: number;
 	rollOffset: number;
+	/**
+	 * Muzzle lines: one per barrel, in the model's own coordinates (meters, before Scale). Empty
+	 * means one muzzle, found from the model (the middle of its front-most vertices).
+	 */
+	muzzles: [number, number, number][];
+	/** MuzzleFlash "file" size: an image (relative to the game folder) drawn at each barrel that fires. */
+	muzzleFlash: { file: string; size: number } | null;
 	/** Material name -> 0xRRGGBB, so guns from different packs share one palette. */
 	materials: Map<string, number>;
 	/** "SPRITE:F" -> binding. Sprite names keep their case-insensitive uppercase form. */
@@ -78,6 +86,8 @@ export function parseModelDef(source: string, file: string): ModelDefFile
 			angleOffset: 0,
 			pitchOffset: 0,
 			rollOffset: 0,
+			muzzles: [],
+			muzzleFlash: null,
 			materials: new Map(),
 			frames: new Map(),
 			flags: new Set(),
@@ -184,6 +194,14 @@ function parseBody(stream: TokenStream, def: ModelDef): void
 				def.materials.set(name, parseColor(stream));
 				break;
 			}
+
+			case "muzzle":
+				def.muzzles.push(vector(stream, "a muzzle position"));
+				break;
+
+			case "muzzleflash":
+				def.muzzleFlash = { file: stream.expectString("an image file").text, size: number(stream, "a size in meters") };
+				break;
 
 			case "frame":
 			case "frameindex":

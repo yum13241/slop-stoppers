@@ -6,6 +6,10 @@
 // Offsets are meters: x right, y up, z toward the camera (so forward is negative).
 // Offset is where the gun sits when held to the side (the H key in the range shifts it right or
 // left); CenterOffset is used instead when it's centered, Doom/Quake style, tucked lower.
+// Muzzle x y z: one line per barrel, in the model's own meters (before Scale); without any, the
+// muzzle is found from the model. A gun with a clip fires round N from muzzle N mod the number of
+// muzzles, so a double-barrel's barrels flash separately. MuzzleFlash "image" size draws that image
+// (size in meters) at each muzzle that fires; every gun also lights up from its muzzles.
 
 // One palette for every pack, so the 2018 and 2019 Quaternius guns look like they belong together.
 // (The 2018 pack's FBX files lost their colors entirely; these names come from its materials.)
@@ -68,6 +72,11 @@ Model SS_IZH43
 	Scale 0.7 0.7 0.7
 	Offset 0 -0.12 -0.36
 	CenterOffset 0 -0.17 -0.34
+	// Left barrel, then right. Round N of the clip fires from muzzle N mod 2, and the clip empties
+	// from the top, so the first barrel to fire is the right one, like a double's front trigger.
+	Muzzle -0.0131 0.052 -0.275
+	Muzzle 0.0131 0.052 -0.275
+	MuzzleFlash "models/sprites/muzzle-flash.png" 0.035
 
 	Frame IZH43 A 0 ""
 	Frame IZH43Fire A 0 ""

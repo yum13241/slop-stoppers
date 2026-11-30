@@ -82,7 +82,12 @@ export interface WeaponInput
 export type WeaponEvent =
 	| { type: "hitscan"; weapon: string; bullets: { yaw: number; pitch: number; damage: number }[]; alt: boolean; /** meters */ range: number }
 	| { type: "melee"; weapon: string; damage: number; range: number }
-	| { type: "flash"; weapon: string }
+	/**
+	 * rounds: which rounds of the clip the shot used, counting from the bottom (0 is the last one
+	 * to fire). The viewmodel fires round N from muzzle N mod the number of muzzles, so a
+	 * double-barrel's barrels flash one at a time. Absent: every muzzle (no clip, or A_GunFlash).
+	 */
+	| { type: "flash"; weapon: string; rounds?: number[] }
 	| { type: "sound"; name: string }
 	| { type: "zoom"; factor: number }
 	| { type: "switched"; weapon: string };
@@ -680,8 +685,12 @@ action("A_FireBullets", (user, [spreadH, spreadV, count, damage, _puff, flags, r
 {
 	const weapon = user.ready!;
 	const flagBits = num(flags, 1);
+	const clipBefore = weapon.clip;
 	if (flagBits & 1)
 		user.useAmmo();
+	const rounds = weapon.clipCapacity > 0 && weapon.clip < clipBefore
+		? Array.from({ length: clipBefore - weapon.clip }, (_, i) => weapon.clip + i)
+		: undefined;
 
 	const zoomSpread = user.zoomFactor > 1 ? num(weapon.info.properties.get("weapon.zoomspread")?.[0], 1) : 1;
 	const h = num(spreadH, 0) * zoomSpread;
@@ -709,7 +718,7 @@ action("A_FireBullets", (user, [spreadH, spreadV, count, damage, _puff, flags, r
 	const units = num(range, num(weapon.info.properties.get("weapon.range")?.[0], MISSILE_RANGE));
 	user.events.push({ type: "hitscan", weapon: weapon.info.name, bullets, alt: user.isFiringAlt, range: units / UNITS_PER_METER });
 	if (!(flagBits & 16))
-		user.events.push({ type: "flash", weapon: weapon.info.name });
+		user.events.push({ type: "flash", weapon: weapon.info.name, rounds });
 });
 
 action("A_CustomPunch", (user, [damage, _noRandom, _flags, _puff, range]) =>

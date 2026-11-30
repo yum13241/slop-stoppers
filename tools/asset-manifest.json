@@ -16,7 +16,9 @@
 		{ "out": "weapons/mp40.glb", "pack": "ugp", "file": "FBX/SubmachineGun_3.fbx", "length": 0.63, "rotate": [0, 90, 0] },
 		{ "out": "weapons/famas.glb", "pack": "ugp", "file": "FBX/Bullpup_1.fbx", "length": 0.76, "rotate": [0, 90, 0] }
 	],
-	"images": [],
+	"images": [
+		{ "out": "sprites/muzzle-flash.png", "pack": "smoke", "file": "PNG/Flash/flash00.png", "size": 128 }
+	],
 	"copy": [
 		{ "out": "pickups/grenade.glb", "pack": "blaster", "file": "Models/GLB format/grenade-a.glb" },
 		{ "out": "pickups/crate.glb", "pack": "blaster", "file": "Models/GLB format/crate-small.glb" },

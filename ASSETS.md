@@ -10,12 +10,13 @@ which `npm run assets` regenerates.
 | `public/game/models/weapons/akm.glb`, `izh43.glb`, `mp40.glb`, `famas.glb` | Ultimate Gun Pack (Jul 2019) | Quaternius | CC0 1.0 |
 | `public/game/models/pickups/` | Blaster Kit 2.1 | Kenney | CC0 1.0 |
 | `public/game/models/players/` | Blocky Characters 2.0 | Kenney | CC0 1.0 |
+| `public/game/models/sprites/muzzle-flash.png` | Smoke Particles (`PNG/Flash/flash00.png`) | Kenney | CC0 1.0 |
 
 The models aren't byte-for-byte copies: `tools/convert-assets.mjs` converts FBX to glTF, rescales
 to meters, points muzzles down -Z, merges material groups, and strips whole-gun root motion from
 the 2018 clips. Colors come from the palette in `public/game/modeldef.txt`.
 
-Hit effects are Quake-style particles (colored squares, no art). The behavior is ported from
+Hit effects are Quake-style particles drawn as low-poly chunks (no art). The behavior is ported from
 Quake's `r_part.c` (GPL-2.0-or-later); see `src/client/effects.ts`.
 
 ## Updating

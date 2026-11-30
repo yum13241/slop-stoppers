@@ -42,6 +42,12 @@
 		"license": "CC0-1.0"
 	},
 	{
+		"out": "sprites/muzzle-flash.png",
+		"source": "PNG/Flash/flash00.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
 		"out": "pickups/grenade.glb",
 		"source": "Models/GLB format/grenade-a.glb",
 		"author": "Kenney",

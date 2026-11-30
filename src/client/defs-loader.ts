@@ -43,6 +43,12 @@ export function materialOverrides(defs: GameDefs, model?: ModelDef): Map<string,
 	return colors;
 }
 
+/** Any other file under the game folder, by its path relative to it (MuzzleFlash images, say). */
+export function gameUrl(path: string): string
+{
+	return `${GAME_ROOT}${path}`;
+}
+
 export function modelUrl(model: ModelDef, index: number): string
 {
 	return `${GAME_ROOT}${model.path ? model.path + "/" : ""}${model.models.get(index)}`;

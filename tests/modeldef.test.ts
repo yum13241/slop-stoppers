@@ -43,6 +43,14 @@ Model AWM
 		expect(() => parseModelDef('Model X\n{\n\tFrame X A 1 ""\n}', "m.txt")).toThrow(/m\.txt:3:.*model index 1/);
 	});
 
+	it("reads Muzzle lines (one per barrel) and MuzzleFlash", () =>
+	{
+		const file = parseModelDef('Model X\n{\n\tMuzzle -0.01 0.05 -0.27\n\tMuzzle 0.01, 0.05, -0.27\n\tMuzzleFlash "sprites/flash.png" 0.035\n}', "m.txt");
+		const [x] = file.models;
+		expect(x!.muzzles).toEqual([[-0.01, 0.05, -0.27], [0.01, 0.05, -0.27]]);
+		expect(x!.muzzleFlash).toEqual({ file: "sprites/flash.png", size: 0.035 });
+	});
+
 	it("takes an all-digit sprite name", () =>
 	{
 		const file = parseModelDef('Model X\n{\n\tModel 0 "x.glb"\n\tFrame 1911 A 0 ""\n}', "m.txt");
