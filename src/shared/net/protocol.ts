@@ -36,6 +36,8 @@ export interface PredictedState
 {
 	alive: boolean;
 	moveClass: number;
+	/** Buttons held since the press that respawned you, ignored until let go. */
+	heldFromSpawn: { fire: boolean; jump: boolean };
 	mover: MoverState;
 	weapon: WeaponState;
 }

@@ -24,6 +24,11 @@ export class PlayerSim
 	readonly moveParams: MoveParams[];
 	alive = true;
 	moveClass = 0;
+	/**
+	 * The fire or jump press that respawned you would otherwise also shoot, or jump as soon as you
+	 * appear (hold-to-hop jumps on any held jump). Like GZDoom, each is ignored until let go.
+	 */
+	heldFromSpawn = { fire: false, jump: false };
 	yaw = 0;
 	pitch = 0;
 
@@ -68,6 +73,8 @@ export class PlayerSim
 		this.yaw = yaw;
 		this.pitch = 0;
 		this.alive = true;
+		// Both, whichever respawned you: one that isn't held clears on the first tic.
+		this.heldFromSpawn = { fire: true, jump: true };
 	}
 
 	/** One tic. Returns what the weapons did (shots, sounds); the caller decides what they hit. */
@@ -84,8 +91,11 @@ export class PlayerSim
 		}
 		if (input.select)
 			this.weapon.select(input.select);
-		this.mover.tick({ forward: input.forward, side: input.side, jump: input.jump, yaw: input.yaw }, solids);
-		this.weapon.tick({ fire: input.fire, altFire: input.alt, zoom: input.zoom, reload: input.reload });
+		this.heldFromSpawn = { fire: this.heldFromSpawn.fire && input.fire, jump: this.heldFromSpawn.jump && input.jump };
+		const jump = input.jump && !this.heldFromSpawn.jump;
+		const fire = input.fire && !this.heldFromSpawn.fire;
+		this.mover.tick({ forward: input.forward, side: input.side, jump, yaw: input.yaw }, solids);
+		this.weapon.tick({ fire, altFire: input.alt, zoom: input.zoom, reload: input.reload });
 		return this.weapon.events.splice(0);
 	}
 
@@ -98,13 +108,14 @@ export class PlayerSim
 
 	save(): PredictedState
 	{
-		return { alive: this.alive, moveClass: this.moveClass, mover: this.mover.save(), weapon: this.weapon.save() };
+		return { alive: this.alive, moveClass: this.moveClass, heldFromSpawn: { ...this.heldFromSpawn }, mover: this.mover.save(), weapon: this.weapon.save() };
 	}
 
 	load(state: PredictedState): void
 	{
 		this.alive = state.alive;
 		this.moveClass = state.moveClass;
+		this.heldFromSpawn = { ...state.heldFromSpawn };
 		this.mover.params = this.moveParams[state.moveClass] ?? this.moveParams[0]!;
 		this.mover.load(state.mover);
 		this.weapon.load(state.weapon);
@@ -117,7 +128,8 @@ export class PlayerSim
  */
 export function predictionMatches(a: PredictedState, b: PredictedState): boolean
 {
-	if (a.alive !== b.alive || a.moveClass !== b.moveClass || a.mover.onGround !== b.mover.onGround)
+	if (a.alive !== b.alive || a.moveClass !== b.moveClass || a.mover.onGround !== b.mover.onGround
+		|| a.heldFromSpawn.fire !== b.heldFromSpawn.fire || a.heldFromSpawn.jump !== b.heldFromSpawn.jump)
 		return false;
 	const close = (u: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }, slack: number) =>
 		Math.abs(u.x - v.x) <= slack && Math.abs(u.y - v.y) <= slack && Math.abs(u.z - v.z) <= slack;

@@ -204,6 +204,30 @@ describe("game server", () =>
 		expect(target.tic({ fire: true }).you.alive).toBe(false);
 	});
 
+	it("doesn't jump or shoot with the button that respawned you until you let go of it", () =>
+	{
+		const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
+		const shooter = new Client(server, shooterId!).ready();
+		const target = new Client(server, targetId!);
+		place(server, targetId!, 0, 2, 10);
+		shooter.tic({ fire: true, viewTick: server.tick });
+		for (let i = 0; i < 40; i++)
+			target.tic();
+
+		// Respawn with jump and keep holding it, with fire held too: no hop, no shot.
+		expect(target.tic({ jump: true }).you.alive).toBe(true);
+		for (let i = 0; i < 30; i++)
+		{
+			const view = target.tic({ jump: true, fire: true });
+			expect(view.you.mover.velocity.y).toBe(0);
+			expect(view.events.filter((e) => e.e === "impacts" || e.e === "hit")).toHaveLength(0);
+		}
+		expect(snap(server, shooterId!).events.filter((e) => e.e === "sound")).toHaveLength(0);
+		// Let go and press again: now it jumps.
+		target.tic();
+		expect(target.tic({ jump: true }).you.mover.velocity.y).toBeGreaterThan(0);
+	});
+
 	it("never runs more than one input per tic on average, and drains a burst quickly", () =>
 	{
 		const { server, ids: [id] } = room("A");
