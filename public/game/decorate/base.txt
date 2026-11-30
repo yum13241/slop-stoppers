@@ -1,0 +1,10 @@
+// Defaults every weapon in the game shares.
+
+Weapon SS_Weapon
+{
+	Weapon.Slot Primary
+	Weapon.ZoomFactor 1
+	Weapon.ZoomSpread 1
+	// full damage up to (meters), linear down to the second distance, never below the fraction
+	Weapon.Falloff 1000, 1000, 1
+}

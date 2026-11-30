@@ -1,0 +1,131 @@
+// this ended up being A LOT more complicated than it used to be. My, the feature creep!
+// Uggh, the hacks in Fire: are just annoying.
+// I don't know if I can maintain this anymore.
+// I can barely wrap my head around this anymore.
+
+ACTOR y_SniperRifle : Weapon replaces Chaingun
+{
+	Weapon.SlotNumber 4
+	Weapon.AmmoType "Clip"
+	Weapon.AmmoUse 1
+	Weapon.AmmoType2 "Clip"
+	Weapon.AmmoUse2 1
+	Inventory.PickupMessage "$GOTSNIPER"
+	Obituary "$OB_MPSNIPER"
+	Tag "$TAG_SNIPER"
+	AttackSound "weapons/sniper_fire"
+	Weapon.Kickback 150
+	Weapon.SelectionOrder 700
+	Weapon.AmmoGive 20
+	Decal "BulletChip"
+	+WEAPON.NOALERT // this weapon alerts only when it actually fires.
+	States
+	{
+		Spawn:
+			SRIL A -1
+			Stop
+
+		Select:
+			SPRF A 0 A_SetCrosshair(66) // blank "xhair"
+
+			SPRF A 1 A_Raise
+			Wait // repeat last frame only
+
+		Deselect:
+			SPRF A 0 A_TakeInventory("Zoomed") // reset
+			SPRF A 0 A_GiveInventory("NotZoomed")// zoom status
+			SPRF A 0 A_SetCrosshair(0)
+
+			SPRF A 1 A_Lower
+			Wait
+
+		Ready:
+			SPRF A 0 A_JumpIfInventory("Zoomed", 1, "ReadyScope") // if zoomed, scope.
+			TNT1 A 0 A_TakeInventory("HoldingFire")
+			TNT1 A 0 A_TakeInventory("AbortFire")
+
+			SPRF A 0 A_ZoomFactor(1, ZOOM_NOSCALETURNING)
+			SPRF A 0 A_SetCrosshair(66)
+			SPRF A 1 A_WeaponReady(WRF_ALLOWZOOM|WRF_ALLOWRELOAD)
+			Loop
+
+		ReadyScope:
+			TNT1 A 0 A_ZoomFactor(2, ZOOM_NOSCALETURNING)
+			SCOP A 1 A_WeaponReady(WRF_ALLOWZOOM|WRF_NOBOB) // has builtin xhair
+			Goto Ready
+
+		Fire:
+		// HACKS START
+			TNT1 A 0 A_ReFire("ZoomHold") // if they hold fire, zoom!
+			TNT1 A 0 A_TakeInventory("HoldingFire")
+			TNT1 A 0 A_TakeInventory("AbortFire")
+			TNT1 A 0 A_JumpIfInventory("Zoomed", 1, 2) // if zoomed, do not reset xhair
+			TNT1 A 0 A_SetCrosshair(0) // set user xhair
+			TNT1 A 0 A_ZoomFactor(2, ZOOM_NOSCALETURNING)
+
+			TNT1 A 0 A_JumpIfInventory("NotZoomed", 1, 1) // if not zoomed, skip the next line.
+			TNT1 A 0 A_ZoomFactor(1.5, ZOOM_NOSCALETURNING)
+		// HACKS END
+			TNT1 A 0 A_AlertMonsters(0) // does the actual alert magicks.
+			TNT1 A 0 A_GunFlash
+			SRIF B 3 A_RailAttack(150, 0, true, "None", "None", RGF_FULLBRIGHT, 0, "RifleBulletPuff")
+			SRIF A 2
+			SPRF A 3
+			SPRF BC 3
+			TNT1 A 0 A_PlaySound ("weapons/sniper_bolt", CHAN_WEAPON)
+			SPRF DE 3
+			SPRF F 5
+			SPRF EDG 3
+			SPRF CB 3
+			SPRF A 3
+			Goto Ready
+
+		Altfire:
+			TNT1 A 0 A_TakeInventory("Zoomed")
+			TNT1 A 0 A_GiveInventory("NotZoomed")
+			Goto Fire+1 // immediately fire, don't do the "zoom while holding" thingy.
+
+		Reload: // used to cancel firing.
+			TNT1 A 0 A_JumpIfInventory("HoldingFire", 1, "Unzoom") // if zoomed, cancel firing.
+			TNT1 A 0 A_TakeInventory("Zoomed")
+			TNT1 A 0 A_GiveInventory("NotZoomed")
+			Goto Ready
+
+		ZoomHold: // entered while holding fire
+			TNT1 A 0 A_JumpIfInventory("AbortFire", 1, "Unzoom") // abort if Reload is pressed.
+			TNT1 A 0 A_GiveInventory("HoldingFire")
+			SCOP A 1 Bright A_ZoomFactor(2, ZOOM_NOSCALETURNING)
+			TNT1 A 0 A_WeaponReady(WRF_NOBOB|WRF_ALLOWRELOAD)
+			SCOP A 1 Bright A_ReFire("ZoomHold") // if they hold fire, zoom!
+			Goto Fire+1 // if they stop holding fire, go shoot!
+
+		Zoom:
+			TNT1 A 0 A_JumpIfInventory("Zoomed", 1, "Unzoom") // if player zooms while zoomed, unzoom!
+			TNT1 A 0 A_ZoomFactor(2, ZOOM_NOSCALETURNING)
+			TNT1 A 0 A_GiveInventory("Zoomed")
+			TNT1 A 0 A_TakeInventory("NotZoomed")
+			SPRF A 5 Bright
+			Goto Ready
+
+		Unzoom:
+			TNT1 A 0 A_SetCrosshair(66) // blank xhair
+			TNT1 A 0 A_TakeInventory("Zoomed")
+			TNT1 A 0 A_GiveInventory("NotZoomed")
+			TNT1 A 0 A_ZoomFactor(1, ZOOM_NOSCALETURNING)
+			SPRF A 5 Bright
+			Goto Ready
+
+
+		Flash:
+			TNT1 A 3 A_Light2
+			TNT1 A 2 A_Light1
+			Goto LightDone
+	}
+}
+
+ACTOR RifleBulletPuff : BulletPuff { +EXTREMEDEATH } // always gib
+ACTOR BaseToken : Inventory { Inventory.MaxAmount 1 }
+ACTOR Zoomed : BaseToken {}
+ACTOR NotZoomed : BaseToken {}
+ACTOR AbortFire : BaseToken {}
+ACTOR HoldingFire : BaseToken {}

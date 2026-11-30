@@ -1,0 +1,42 @@
+// Both barrels at once, with the Super Shotgun's cone (11.2 x 7.1 degrees). No damage falloff:
+// the spread is what limits its range, like in Doom. The break-open cycle is owed if you switch
+// away mid-cycle, but you can switch away (to finish someone with the M1984) as soon as the shot's out.
+
+Weapon SS_DoubleShotgun : SS_Weapon
+{
+	Tag "Sawn-off"
+	Weapon.AmmoType "SS_Shells"
+	Weapon.AmmoUse 1
+	States
+	{
+		Select:
+			SawnOff A 1 A_Raise
+			Wait
+
+		Deselect:
+			SawnOff A 1 A_Lower
+			Wait
+
+		Ready:
+			SawnOff A 0 A_JumpIfUnchambered("Cycle")
+			SawnOff A 1 A_WeaponReady
+			Loop
+
+		Fire:
+			SawnOff A 2
+			SawnOffFire A 0 A_Unchamber
+			SawnOffFire A 3 { A_FireBullets(11.2, 7.1, 20, 6); A_WeaponRotate(-10, 0, 0); }
+			SawnOff A 4 A_WeaponRotate(-4, 0, 0)
+			Goto Cycle
+
+		// Straight down and back up, Super Shotgun style, so it reads the same centered or held to the side.
+		Cycle:
+			SawnOff A 0 A_WeaponReady(WRF_NOFIRE)
+			SawnOff A 3 { A_WeaponOffset(0, 48); A_WeaponRotate(16, 0, 0); }
+			SawnOff A 5 { A_WeaponOffset(0, 66); A_WeaponRotate(32, 0, 0); }
+			SawnOff A 6
+			SawnOff A 4 { A_WeaponOffset(0, 48); A_WeaponRotate(12, 0, 0); }
+			SawnOff A 3 { A_WeaponOffset(0, 32); A_WeaponRotate(0, 0, 0); A_Chamber; }
+			Goto Ready
+	}
+}

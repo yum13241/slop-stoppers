@@ -1,0 +1,29 @@
+// The Chaingun's job: first shot exact, then up to 3.5 degrees.
+
+Weapon SS_AK47 : SS_Weapon
+{
+	Tag "MKA"
+	Weapon.AmmoType "SS_RifleRounds"
+	Weapon.AmmoUse 1
+	Weapon.Falloff 20, 60, 0.5
+	States
+	{
+		Select:
+			MKA A 1 A_Raise
+			Wait
+
+		Deselect:
+			MKA A 1 A_Lower
+			Wait
+
+		Ready:
+			MKA A 1 A_WeaponReady
+			Loop
+
+		Fire:
+			MKAFire A 2 { A_FireBullets(3.5, 2, 1, 12); A_WeaponOffset(0, 36); }
+			MKA A 1 A_WeaponOffset(0, 32)
+			MKA A 1 A_ReFire
+			Goto Ready
+	}
+}

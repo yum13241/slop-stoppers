@@ -1,0 +1,33 @@
+// Three-round burst. Only the first round of a burst is exact (-1 = always spread).
+
+Weapon SS_FAMAS : SS_Weapon
+{
+	Tag "Trident"
+	Weapon.AmmoType "SS_RifleRounds"
+	Weapon.AmmoUse 1
+	Weapon.Falloff 25, 70, 0.5
+	States
+	{
+		Select:
+			Trident A 1 A_Raise
+			Wait
+
+		Deselect:
+			Trident A 1 A_Lower
+			Wait
+
+		Ready:
+			Trident A 1 A_WeaponReady
+			Loop
+
+		Fire:
+			TridentFire A 2 A_FireBullets(1.5, 1, 1, 14)
+			Trident A 1
+			TridentFire A 2 A_FireBullets(1.5, 1, -1, 14)
+			Trident A 1
+			TridentFire A 2 A_FireBullets(1.5, 1, -1, 14)
+			Trident A 10
+			Trident A 0 A_ReFire
+			Goto Ready
+	}
+}

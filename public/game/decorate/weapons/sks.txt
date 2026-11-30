@@ -1,0 +1,35 @@
+// Semi-auto rifle. Zero spread zoomed; a little from the hip (it shoots faster than the K89).
+
+Weapon SS_SKS : SS_Weapon
+{
+	Tag "Marksman"
+	Weapon.AmmoType "SS_MarksmanRounds"
+	Weapon.AmmoUse 1
+	Weapon.ZoomFactor 1.6
+	Weapon.ZoomSpread 0.0
+	Weapon.Falloff 40, 90, 0.6
+	States
+	{
+		Select:
+			Marksman A 1 A_Raise
+			Wait
+
+		Deselect:
+			Marksman A 1 A_Lower
+			Wait
+
+		Ready:
+			Marksman A 1 A_WeaponReady(WRF_ALLOWZOOM)
+			Loop
+
+		Fire:
+			MarksmanFire A 3 { A_FireBullets(1, 1, -1, 40); A_WeaponRotate(-3, 0, 0); }
+			Marksman A 9 A_WeaponRotate(0, 0, 0)
+			Marksman A 0 A_ReFire
+			Goto Ready
+
+		Zoom:
+			Marksman A 6 A_ZoomToggle
+			Goto Ready
+	}
+}

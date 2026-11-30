@@ -1,0 +1,28 @@
+// Spray. Every 2 tics (17.5 rounds a second), falls off hard.
+
+Weapon SS_MP40 : SS_Weapon
+{
+	Tag "MP04"
+	Weapon.AmmoType "SS_SMGRounds"
+	Weapon.AmmoUse 1
+	Weapon.Falloff 10, 30, 0.35
+	States
+	{
+		Select:
+			MP04 A 1 A_Raise
+			Wait
+
+		Deselect:
+			MP04 A 1 A_Lower
+			Wait
+
+		Ready:
+			MP04 A 1 A_WeaponReady
+			Loop
+
+		Fire:
+			MP04Fire A 1 { A_FireBullets(4, 2.5, 1, 7); A_WeaponOffset(0, 35); }
+			MP04 A 1 { A_WeaponOffset(0, 32); A_ReFire; }
+			Goto Ready
+	}
+}
