@@ -3,6 +3,7 @@
 Weapon SS_MP40 : SS_Weapon
 {
 	Tag "PM12"
+	Weapon.SelectionOrder 800
 	Weapon.AmmoType "SS_SMGRounds"
 	Weapon.AmmoUse 1
 	Weapon.Falloff 10, 30, 0.35
@@ -23,6 +24,10 @@ Weapon SS_MP40 : SS_Weapon
 		Fire:
 			MP40Fire A 1 { A_FireBullets(4, 2.5, 1, 7); A_StartSound("weapons/mp40/fire", CHAN_WEAPON, CHANF_OVERLAP); A_WeaponOffset(0, 35); }
 			MP40 A 1 { A_WeaponOffset(0, 32); A_ReFire; }
+			Goto Ready
+
+		DryFire:
+			MP40 A 8 A_StartSound("weapons/dryfire", CHAN_AUTO)
 			Goto Ready
 	}
 }

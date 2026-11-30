@@ -11,4 +11,9 @@ Weapon SS_Weapon
 	// How far bullets go, in map units (32 per meter). Doom's MISSILERANGE: 2048 units, about 64 m.
 	// A_FireBullets' 7th argument overrides it per shot, like GZDoom.
 	Weapon.Range 2048
+	// Which weapon you switch to when you run dry (with auto-switch on): lowest first, like
+	// GZDoom. Ours follow Doom's order by role: the double-barrel like the Super Shotgun (400), the
+	// automatics like the chaingun (700-900), the pistol at 1900, and the sniper last, like the
+	// rocket launcher, because running dry usually happens up close.
+	Weapon.SelectionOrder 3000
 }

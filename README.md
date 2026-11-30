@@ -18,6 +18,8 @@ npm run dev      # http://localhost:5173
 - `/?gallery` shows every converted model side by side, for checking new assets.
 - `?scale=0.5` renders at half resolution, for weak GPUs.
 - `?volume=0.2` sets the master volume (default 0.5).
+- `?selectempty` lets you select weapons with no ammo; `?autoswitch` switches weapons when you fire
+  an empty one (see "Running dry" below).
 - `?blood=purple` (or B in the range) turns blood purple, for events where red is too much.
 
 ```sh
@@ -103,6 +105,18 @@ Modeled on RRWM, a reloading library for GZDoom weapons, built into `Weapon` ins
 - Unlike RRWM, a clip loads one round at a time even when a shot takes more (`AmmoUse 2`), so a
   gun can be left holding an odd number. The IZH-43 does it the other way: each barrel is its
   own one-shell shot, and Fire with both loaded calls `A_FireBullets` twice.
+
+## Running dry
+
+With nothing loaded and nothing to reload from, pulling the trigger runs the weapon's `DryFire`
+state (ours click). Two rules a host will be able to change, on `WeaponUser`:
+
+- `selectEmpty` (off): whether you can select a weapon with no ammo at all, loaded or in reserve.
+  Zandronum has the same as a server option; switching to an empty gun only gets you killed.
+- `autoSwitch` (off): Doom's switch on empty. Firing an empty weapon lowers it and raises the best
+  one with ammo, by GZDoom's `Weapon.SelectionOrder` (lowest first). Off for endless FFA, where
+  you'd rather keep your primary out and go for the ammo box you can see; a Doom-style
+  deathmatch would turn it on.
 
 ## SNDINFO dialect
 

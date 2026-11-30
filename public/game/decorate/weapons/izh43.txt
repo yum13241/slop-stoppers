@@ -13,6 +13,7 @@
 Weapon SS_IZH43 : SS_Weapon
 {
 	Tag "WM93"
+	Weapon.SelectionOrder 400
 	// Each barrel is its own shot: one shell, one A_FireBullets. Fire with both loaded fires twice in
 	// the same tic, and with one loaded it fires that one. AltFire takes its shell from the same
 	// barrels; that's what having the same AmmoType2 means.

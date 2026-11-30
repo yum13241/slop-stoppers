@@ -51,6 +51,7 @@ describe("weapon sim", () =>
 	{
 		const user = new WeaponUser(new SimRandom(1), classes);
 		user.give("SS_1911");
+		user.giveAmmo("SS_PistolRounds", 10);
 		user.select("SS_1911");
 		run(user, idle, RAISE_TICS - 2);
 		expect(user.psprite.y).toBeGreaterThan(WEAPON_TOP);
@@ -302,6 +303,8 @@ function pump(name = "Pump", clip = 0, reserve = 10): WeaponUser
 	});
 	expect(warnings).toEqual([]);
 	const user = new WeaponUser(new SimRandom(1), pumps);
+	// These tests start with empty guns on purpose.
+	user.selectEmpty = true;
 	user.give(name).clip = clip;
 	user.ammo.set("shell", reserve);
 	user.select(name);
@@ -470,5 +473,77 @@ describe("sounds", () =>
 				}
 			}
 		}
+	});
+});
+
+describe("running dry", () =>
+{
+	const ROSTER = ["SS_1911", "SS_AKM", "SS_IZH43", "SS_MP40", "SS_FAMAS", "SS_SKS", "SS_AWM"];
+	const names = (events: WeaponEvent[]) => events.flatMap((e) => (e.type === "sound" ? [e.name] : e.type === "switched" ? [`switched:${e.weapon}`] : []));
+
+	function emptied(name: string): WeaponUser
+	{
+		const user = armed(name);
+		user.ammo.clear();
+		user.ready!.clip = 0;
+		run(user, idle, 40);
+		user.events.length = 0;
+		return user;
+	}
+
+	it("clicks every gun when it's empty and there's nothing to reload from", () =>
+	{
+		for (const name of ROSTER)
+			expect(names(run(emptied(name), firing, 1)), name).toEqual(["weapons/dryfire"]);
+	});
+
+	it("clicks once when you hold fire through the last round, then waits for a fresh press", () =>
+	{
+		const user = armed("SS_AKM");
+		user.ammo.set("ss_riflerounds", 3);
+		const held = names(run(user, firing, 40));
+		expect(held.filter((n) => n === "weapons/dryfire")).toHaveLength(1);
+		expect(held.filter((n) => n === "weapons/akm/fire")).toHaveLength(3);
+		run(user, idle, 1);
+		expect(names(run(user, firing, 1))).toEqual(["weapons/dryfire"]);
+	});
+
+	it("won't select a weapon with no ammo at all, unless selectEmpty is on", () =>
+	{
+		const user = armed("SS_1911", "SS_AWM", "SS_IZH43");
+		user.ammo.set("ss_boltrounds", 0);
+		user.weapons.get("ss_awm")!.clip = 0;
+		expect(user.select("SS_AWM")).toBe(false);
+		expect(user.pending).toBeNull();
+		// A shell in reserve counts: selecting it would reload the empty barrels.
+		user.ammo.set("ss_shells", 1);
+		user.weapons.get("ss_izh43")!.clip = 0;
+		expect(user.select("SS_IZH43")).toBe(true);
+		user.selectEmpty = true;
+		expect(user.select("SS_AWM")).toBe(true);
+	});
+
+	it("switches to the best weapon with ammo instead of clicking, with autoSwitch (Doom's rule)", () =>
+	{
+		const user = armed("SS_AKM", "SS_1911", "SS_IZH43", "SS_AWM");
+		user.autoSwitch = true;
+		user.ammo.set("ss_riflerounds", 0);
+		user.ammo.set("ss_shells", 0);
+		user.weapons.get("ss_izh43")!.clip = 0;
+		// The IZH43 comes first by SelectionOrder, but it's empty; the 1911 beats the AWM.
+		const events = names([...run(user, firing, 1), ...run(user, idle, 2 * RAISE_TICS + 4)]);
+		expect(events).toEqual(["switched:SS_1911"]);
+		expect(user.ready!.info.name).toBe("SS_1911");
+	});
+
+	it("still reloads instead of switching when there's reserve to reload from", () =>
+	{
+		const user = armed("SS_IZH43", "SS_1911");
+		user.autoSwitch = true;
+		user.ready!.clip = 0;
+		run(user, firing, 1);
+		run(user, idle, 60);
+		expect(user.ready!.info.name).toBe("SS_IZH43");
+		expect(user.ready!.clip).toBe(2);
 	});
 });

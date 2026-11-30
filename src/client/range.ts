@@ -72,7 +72,9 @@ export async function startRange(): Promise<void>
 	await placeProps(scene, library);
 
 	const random = new SimRandom(1984);
-	let user = makeUser(defs, random);
+	// The two ammo rules a host will choose; here they come from the URL.
+	const rules = { selectEmpty: params.has("selectempty"), autoSwitch: params.has("autoswitch") };
+	let user = makeUser(defs, random, rules);
 	let playerClasses = playerClassesOf(defs);
 	let playerClass = 0;
 	const mover = new PlayerMover(moveParams(playerClasses[playerClass]!));
@@ -162,7 +164,7 @@ export async function startRange(): Promise<void>
 		pressed.fire = pressed.alt = pressed.zoom = pressed.reload = false;
 		keys.clear();
 	});
-	addEventListener("wheel", (e) => selectWeapon((weaponIndex + (e.deltaY > 0 ? 1 : ROSTER.length - 1)) % ROSTER.length));
+	addEventListener("wheel", (e) => cycleWeapon(e.deltaY > 0 ? 1 : -1));
 	addEventListener("mousemove", (e) =>
 	{
 		if (document.pointerLockElement !== canvas)
@@ -174,8 +176,25 @@ export async function startRange(): Promise<void>
 
 	function selectWeapon(index: number): void
 	{
-		weaponIndex = index;
-		user.select(ROSTER[index]!);
+		if (user.select(ROSTER[index]!))
+			weaponIndex = index;
+	}
+
+	/** The wheel steps over weapons you can't select (empty ones, unless ?selectempty). */
+	function cycleWeapon(step: number): void
+	{
+		// Auto-switch can change weapons behind our back, so start from what's actually out.
+		const current = (user.pending ?? user.ready)?.info.name;
+		const from = current ? ROSTER.indexOf(current) : weaponIndex;
+		for (let i = 1; i < ROSTER.length; i++)
+		{
+			const index = (from + step * i + ROSTER.length * i) % ROSTER.length;
+			if (user.canSelect(ROSTER[index]!))
+			{
+				selectWeapon(index);
+				return;
+			}
+		}
 	}
 
 	async function reloadDefs(): Promise<void>
@@ -184,7 +203,7 @@ export async function startRange(): Promise<void>
 		{
 			defs = await loadGameDefs();
 			const current = user.ready?.info.name ?? ROSTER[weaponIndex]!;
-			user = makeUser(defs, random);
+			user = makeUser(defs, random, rules);
 			user.select(current);
 			library.clear();
 			viewmodel.setDefs(defs);
@@ -215,6 +234,7 @@ export async function startRange(): Promise<void>
 		shots: () => shotsFired,
 		viewmodel,
 		sounds,
+		user: () => user,
 		state: () => ({ weapon: user.ready?.info.name, sprite: user.psprite.sprite, frame: user.psprite.frame, y: user.psprite.y, lastHit }),
 	};
 
@@ -466,9 +486,11 @@ function playerClassesOf(defs: GameDefs): ClassInfo[]
 	return players.sort((a, b) => (a.name === "SS_Player" ? -1 : b.name === "SS_Player" ? 1 : 0));
 }
 
-function makeUser(defs: GameDefs, random: SimRandom): WeaponUser
+function makeUser(defs: GameDefs, random: SimRandom, rules: { selectEmpty: boolean; autoSwitch: boolean }): WeaponUser
 {
 	const user = new WeaponUser(random, defs.classes);
+	user.selectEmpty = rules.selectEmpty;
+	user.autoSwitch = rules.autoSwitch;
 	for (const name of ROSTER)
 	{
 		if (!defs.classes.has(name.toLowerCase()))

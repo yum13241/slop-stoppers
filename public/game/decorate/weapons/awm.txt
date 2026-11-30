@@ -5,6 +5,7 @@
 Weapon SS_AWM : SS_Weapon
 {
 	Tag "G42"
+	Weapon.SelectionOrder 2500
 	Weapon.AmmoType "SS_BoltRounds"
 	Weapon.AmmoUse 1
 	// One round in the chamber, and working the bolt is its reload: it takes the next round from

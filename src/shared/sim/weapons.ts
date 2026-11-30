@@ -192,6 +192,18 @@ export class WeaponUser
 	 */
 	readonly entered: { weapon: ClassInfo; state: CompiledState }[] = [];
 	switchSpeed = DEFAULT_SWITCH_SPEED;
+	/**
+	 * Whether select() takes a weapon with no ammo at all, loaded or in reserve. Off by default,
+	 * as Zandronum offers it: switching to an empty gun mid-fight only gets you killed.
+	 */
+	selectEmpty = false;
+	/**
+	 * Doom's switch on empty: trying to fire a weapon with nothing loaded and nothing to load
+	 * switches to the best one that has ammo (lowest Weapon.SelectionOrder). Off by default for
+	 * endless FFA, where you'd rather keep your primary out and go for the ammo box you can see,
+	 * so the gun just clicks.
+	 */
+	autoSwitch = false;
 
 	/** What A_WeaponReady allowed during the last tic; acted on at the start of the next one. */
 	private readyFlags: number | null = null;
@@ -230,20 +242,29 @@ export class WeaponUser
 	}
 
 	/** Ask to switch; it happens when the current weapon allows it (A_WeaponReady or a switch window). */
-	select(className: string): void
+	select(className: string): boolean
 	{
 		const held = this.weapons.get(className.toLowerCase());
-		if (!held)
-			return;
+		// The weapon that's already out is always fine: picking it again cancels a pending switch.
+		if (!held || (held !== this.ready && !this.canSelect(held)))
+			return false;
 		if (!this.ready)
 		{
 			this.ready = held;
 			this.psprite.y = WEAPON_BOTTOM;
 			this.raising(held);
 			this.setLabel("Select");
-			return;
+			return true;
 		}
 		this.pending = held === this.ready ? null : held;
+		return true;
+	}
+
+	/** Whether select() would take this weapon (one you hold, with ammo unless selectEmpty is on). */
+	canSelect(held: HeldWeapon | string): boolean
+	{
+		const weapon = typeof held === "string" ? this.weapons.get(held.toLowerCase()) : held;
+		return weapon !== undefined && (this.selectEmpty || this.hasAnyAmmo(weapon));
 	}
 
 	tick(input: WeaponInput): void
@@ -312,35 +333,69 @@ export class WeaponUser
 	// RRWM's on top: with a clip, Fire shoots from the clip, and so does AltFire if AmmoType2 is the
 	// same type. The ammo pool is then the reserve that reloads fill the clip from.
 
-	private ammoKey(alt: boolean): string | null
+	private ammoKey(alt: boolean, held = this.ready): string | null
 	{
-		const type = this.property(alt ? "weapon.ammotype2" : "weapon.ammotype");
+		const type = held?.info.properties.get(alt ? "weapon.ammotype2" : "weapon.ammotype")?.[0];
 		return type === undefined || type === "" ? null : String(type).toLowerCase();
 	}
 
-	private ammoUse(alt: boolean): number
+	private ammoUse(alt: boolean, held = this.ready): number
 	{
-		return Number(this.property(alt ? "weapon.ammouse2" : "weapon.ammouse") ?? 1);
+		return Number(held?.info.properties.get(alt ? "weapon.ammouse2" : "weapon.ammouse")?.[0] ?? 1);
 	}
 
-	private usesClip(alt: boolean): boolean
+	private usesClip(alt: boolean, held = this.ready): boolean
 	{
-		if (!this.ready || this.ready.clipCapacity <= 0)
+		if (!held || held.clipCapacity <= 0)
 			return false;
-		return !alt || (this.ammoKey(true) !== null && this.ammoKey(true) === this.ammoKey(false));
+		return !alt || (this.ammoKey(true, held) !== null && this.ammoKey(true, held) === this.ammoKey(false, held));
 	}
 
 	/** Enough in the ammo pool for one shot of this fire mode, ignoring any clip. */
-	hasAmmo(alt: boolean): boolean
+	hasAmmo(alt: boolean, held = this.ready): boolean
 	{
-		const key = this.ammoKey(alt);
-		return key === null || (this.ammo.get(key) ?? 0) >= this.ammoUse(alt);
+		const key = this.ammoKey(alt, held);
+		return key === null || (this.ammo.get(key) ?? 0) >= this.ammoUse(alt, held);
 	}
 
 	/** Enough for one shot right now: in the clip if this fire mode uses it, else in the pool. */
-	canFire(alt: boolean): boolean
+	canFire(alt: boolean, held = this.ready): boolean
 	{
-		return this.usesClip(alt) ? this.ready!.clip >= this.ammoUse(alt) : this.hasAmmo(alt);
+		return this.usesClip(alt, held) ? held!.clip >= this.ammoUse(alt, held) : this.hasAmmo(alt, held);
+	}
+
+	/**
+	 * Whether a weapon can shoot now or after a reload, in either fire mode. "Out of ammo" for
+	 * selecting and switching means this is false.
+	 */
+	hasAnyAmmo(held: HeldWeapon): boolean
+	{
+		const modes = findState(held.info, "AltFire") !== undefined ? [false, true] : [false];
+		return modes.some((alt) =>
+		{
+			if (this.canFire(alt, held))
+				return true;
+			const key = this.ammoKey(false, held);
+			return this.usesClip(alt, held) && key !== null && (this.ammo.get(key) ?? 0) >= 1;
+		});
+	}
+
+	/**
+	 * Doom's P_CheckAmmo switch: lower this weapon and raise the best one with ammo. False when
+	 * there isn't one, so the caller can click instead.
+	 */
+	private switchToBest(): boolean
+	{
+		const order = (held: HeldWeapon) => Number(held.info.properties.get("weapon.selectionorder")?.[0] ?? Infinity);
+		const best = [...this.weapons.values()]
+			.filter((held) => held !== this.ready && this.hasAnyAmmo(held))
+			.sort((a, b) => order(a) - order(b))[0];
+		if (!best)
+			return false;
+		this.pending = best;
+		this.switchWindow = false;
+		this.setLabel("Deselect");
+		return true;
 	}
 
 	useAmmo(alt = this.firingAlt): void
@@ -421,8 +476,9 @@ export class WeaponUser
 
 	/**
 	 * Fire or AltFire pressed in Ready. Like RRWM's CheckAmmo: fire if there's enough; otherwise,
-	 * on a fresh press, reload (unless RM_MANUAL) or dry-fire. Holding the button doesn't reload,
-	 * so you can't reload by accident at the end of a burst.
+	 * on a fresh press, reload (unless RM_MANUAL), switch weapons (autoSwitch, with nothing left
+	 * to reload) or dry-fire. Holding the button does none of these, so you can't reload or
+	 * click by accident at the end of a burst.
 	 */
 	private attack(alt: boolean): boolean
 	{
@@ -439,13 +495,15 @@ export class WeaponUser
 				this.setLabel(alt ? "AltFire" : "Fire");
 			return true;
 		}
-		if (!this.usesClip(alt) || (alt ? this.previousInput.altFire : this.previousInput.fire))
+		if (alt ? this.previousInput.altFire : this.previousInput.fire)
 			return false;
-		if (held.reloadMode !== RM_MANUAL && this.canReload())
+		if (this.usesClip(alt) && held.reloadMode !== RM_MANUAL && this.canReload())
 		{
 			this.startReload();
 			return true;
 		}
+		if (this.autoSwitch && !this.hasAnyAmmo(held) && this.switchToBest())
+			return true;
 		return this.dryFire(alt, ["DryFire"]);
 	}
 
@@ -485,8 +543,9 @@ export class WeaponUser
 			return;
 		}
 		this.refire = 0;
-		if (this.usesClip(alt))
-			this.dryFire(alt, this.lastAttack === "fire" ? ["DryFireCooldown", "DryHold", "DryFire"] : ["DryHold", "DryFire"]);
+		if (this.autoSwitch && !this.hasAnyAmmo(this.ready!) && this.switchToBest())
+			return;
+		this.dryFire(alt, this.lastAttack === "fire" ? ["DryFireCooldown", "DryHold", "DryFire"] : ["DryHold", "DryFire"]);
 	}
 
 	/** A_DryReFire: A_ReFire, but only while dry-firing. */
