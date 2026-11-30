@@ -27,10 +27,21 @@ const TIC = 1 / TICRATE;
 /** Inputs per message: two tics' worth, which halves the messages a room is billed for. */
 const INPUTS_PER_MESSAGE = 2;
 /**
- * How far behind the newest snapshot everyone else is drawn, in tics: two snapshot gaps, so one
- * late snapshot doesn't leave nothing to interpolate towards.
+ * How far behind the newest snapshot everyone else is drawn, in tics, adapts to how unevenly
+ * snapshots arrive: at least one (something to interpolate towards), plus enough to cover the
+ * jitter so a late snapshot doesn't leave nothing to draw. Steady connections sit near one.
  */
-const INTERPOLATION_TICS = 4;
+const MIN_INTERPOLATION = 1;
+const MAX_INTERPOLATION = 6;
+const JITTER_MARGIN = 3;
+/**
+ * The client's clock runs up to this much faster or slower than real time, to keep a little over
+ * one of its inputs waiting at the server (see queueLow): clocks drift, and a buffer that runs dry
+ * or backs up makes you stutter on everyone else's screen.
+ */
+const MAX_CLOCK_ADJUST = 0.04;
+/** How many inputs to keep waiting at the server at the emptiest moment, on average. */
+const QUEUE_LOW_TARGET = 1.5;
 const KILLFEED_SECONDS = 6;
 /** Doom's death view: the eye sinks a unit a tic until it's 6 units off the floor. */
 const DEAD_VIEW_HEIGHT = 6 / UNITS_PER_METER;
@@ -105,6 +116,12 @@ export async function startGame(): Promise<void>
 	let status = "connecting";
 	/** Snapshot tic minus local clock (in tics), smoothed: turns "now" into the server's tic. */
 	let clockOffset: number | null = null;
+	/** How unevenly snapshots arrive (tics, smoothed), and the interpolation delay it sets. */
+	let jitter = 0;
+	let interpolation = MAX_INTERPOLATION / 2;
+	let serverQueue = 0;
+	let queueLow = 1;
+	let clockRate = 1;
 	let latestTick = 0;
 	const killfeed: { text: string; until: number }[] = [];
 	let scoreboard: PlayerSnapshot[] = [];
@@ -152,7 +169,19 @@ export async function startGame(): Promise<void>
 		const arrival = performance.now() / 1000 / TIC;
 		const offset = snap.tick - arrival;
 		// Smoothed, but a big jump (a stall, a tab switch) resets it.
-		clockOffset = clockOffset === null || Math.abs(offset - clockOffset) > 10 ? offset : clockOffset + (offset - clockOffset) * 0.05;
+		if (clockOffset === null || Math.abs(offset - clockOffset) > 10)
+			clockOffset = offset;
+		else
+		{
+			jitter += (Math.abs(offset - clockOffset) - jitter) * 0.05;
+			clockOffset += (offset - clockOffset) * 0.05;
+		}
+		const wanted = Math.min(MAX_INTERPOLATION, Math.max(MIN_INTERPOLATION, MIN_INTERPOLATION + jitter * JITTER_MARGIN));
+		// Eased, so the view never visibly speeds up or slows down.
+		interpolation += (wanted - interpolation) * 0.02;
+		serverQueue = snap.queued;
+		queueLow += (snap.queueLow - queueLow) * 0.05;
+		clockRate = 1 + Math.min(MAX_CLOCK_ADJUST, Math.max(-MAX_CLOCK_ADJUST, (QUEUE_LOW_TARGET - queueLow) * 0.02));
 		latestTick = snap.tick;
 		remotes.push(snap.tick, snap.players);
 		scoreboard = snap.players;
@@ -215,7 +244,9 @@ export async function startGame(): Promise<void>
 	{
 		if (clockOffset === null)
 			return 0;
-		return Math.min(latestTick, performance.now() / 1000 / TIC + clockOffset) - INTERPOLATION_TICS;
+		// Clamped after the delay, not before: the estimate of "now" is nearly always past the newest
+		// snapshot, and clamping that would freeze the view between snapshots and jump at each one.
+		return Math.min(latestTick, performance.now() / 1000 / TIC + clockOffset - interpolation);
 	}
 
 	function nameOf(id: number): string
@@ -433,7 +464,7 @@ export async function startGame(): Promise<void>
 		viewmodel,
 		sounds,
 		user: () => me?.weapon,
-		drawn: (id: number) => remotes.positionOf(id)?.toArray(),
+		drawn: (id: number) => ({ tick: remotes.drawnTick, at: remotes.positionOf(id)?.toArray() }),
 		net: () => ({ lastMismatch, hitsSeen, hitsConfirmed, dropped: connection instanceof LoopbackConnection ? connection.server.droppedInputs : null, id: myId, started, ping, corrections, health, unacked: unacked.length, players: scoreboard, status, renderTick: renderTick(), latestTick }),
 		state: () => ({ weapon: me?.weapon.ready?.info.name, sprite: me?.weapon.psprite.sprite, frame: me?.weapon.psprite.frame, y: me?.weapon.psprite.y }),
 	};
@@ -558,7 +589,7 @@ export async function startGame(): Promise<void>
 			connection.send({ t: "ping", time: now });
 		}
 
-		accumulator += dt;
+		accumulator += dt * clockRate;
 		while (accumulator >= TIC)
 		{
 			simTic();
@@ -606,7 +637,7 @@ export async function startGame(): Promise<void>
 
 	function hudText(sim: PlayerSim | null, now: number): string
 	{
-		const net = `${status}   ${room ? `ping ${ping.toFixed(0)} ms   ` : ""}corrections ${corrections}   hits ${hitsConfirmed}/${hitsSeen}   ${fps.toFixed(0)} fps   ${renderer.info.render.calls} draw calls`;
+		const net = `${status}   ${room ? `ping ${ping.toFixed(0)} ms   ` : ""}corrections ${corrections}   hits ${hitsConfirmed}/${hitsSeen}   others ${Math.round(interpolation * TIC * 1000)} ms back   your buffer ${serverQueue} (clock ${((clockRate - 1) * 100).toFixed(1)}%)   ${fps.toFixed(0)} fps   ${renderer.info.render.calls} draw calls`;
 		if (!sim || !started)
 			return `${net}\n\nwaiting for the server...`;
 		const user = sim.weapon;

@@ -94,6 +94,13 @@ export type ServerMessage =
 		tick: number;
 		/** The last input of yours the server has applied (or dropped). */
 		ack: number;
+		/** Your inputs waiting in the server's jitter buffer. */
+		queued: number;
+		/**
+		 * The fewest that were waiting at any tic in the last second. The client speeds up or slows
+		 * down its own clock a little to keep this a bit over one: never running dry, never backing up.
+		 */
+		queueLow: number;
 		/**
 		 * Your state right now, for checking your prediction. spawnYaw is where your last spawn spot
 		 * faced: inputs already on their way when you respawned still carry your old aim, so the
@@ -106,5 +113,8 @@ export type ServerMessage =
 	| { t: "pong"; time: number }
 	| { t: "error"; message: string };
 
-/** Tics between snapshots: 35 / 2 = 17.5 a second. */
-export const SNAPSHOT_INTERVAL = 2;
+/**
+ * Tics between snapshots: one, so 35 a second. Messages to players aren't what a room is billed
+ * for, and twice as many snapshots halves how far behind everyone else has to be drawn.
+ */
+export const SNAPSHOT_INTERVAL = 1;

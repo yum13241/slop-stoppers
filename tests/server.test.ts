@@ -26,7 +26,9 @@ function input(seq: number, extra: Partial<NetInput> = {}): NetInput
 type Snap = Extract<ServerMessage, { t: "snap" }>;
 const snap = (server: GameServer, id: number) => server.snapshotFor(id) as Snap;
 
-/** A server, with each player standing where we put them (by stepping them there for real). */
+type Internals = { players: Map<number, { sim: PlayerSim; health: number }> };
+const simOf = (server: GameServer, id: number) => (server as unknown as Internals).players.get(id)!;
+
 function room(...names: string[]): { server: GameServer; ids: number[] }
 {
 	const server = new GameServer(classes, rangeArena(), rules);
@@ -34,15 +36,45 @@ function room(...names: string[]): { server: GameServer; ids: number[] }
 	return { server, ids };
 }
 
-/** Sends idle inputs until the spawn weapon is up (weapons only advance on their owner's inputs). */
-function ready(server: GameServer, id: number): number
+/** One player's inputs, one per server tic, the way a steady connection delivers them. */
+class Client
 {
-	for (let seq = 0; seq < 12; seq++)
+	seq = 0;
+
+	constructor(private readonly server: GameServer, readonly id: number)
 	{
-		server.receive(id, { t: "input", inputs: [input(seq)] });
-		server.step();
 	}
-	return 12;
+
+	/** Sends one input and runs the server tic that uses it. */
+	tic(extra: Partial<NetInput> = {}): Snap
+	{
+		this.server.receive(this.id, { t: "input", inputs: [input(this.seq++, extra)] });
+		this.server.step();
+		return snap(this.server, this.id);
+	}
+
+	/** Idle until the spawn weapon is up (weapons only advance on their owner's inputs). */
+	ready(): this
+	{
+		for (let i = 0; i < 12; i++)
+			this.tic();
+		return this;
+	}
+}
+
+/**
+ * Puts a player somewhere with this much health, then runs the server to the next snapshot tic,
+ * since those are all a client sees (and all a shot can rewind to).
+ */
+function place(server: GameServer, id: number, x: number, z: number, health = 100): void
+{
+	const player = simOf(server, id);
+	player.sim.mover.position.x = x;
+	player.sim.mover.position.z = z;
+	player.health = health;
+	do
+		server.step();
+	while (!server.snapshotDue);
 }
 
 describe("game server", () =>
@@ -76,104 +108,136 @@ describe("game server", () =>
 		expect(result.you.weapon.ready).toBe("SS_AKM");
 	});
 
+	it("rides out inputs arriving in clumps of four, as from a machine running at 9 fps", () =>
+	{
+		const { server, ids: [id] } = room("A");
+		const positions: number[] = [];
+		let seq = 0;
+		for (let t = 0; t < 200; t++)
+		{
+			if (t % 4 === 3)
+				server.receive(id!, { t: "input", inputs: Array.from({ length: 4 }, () => input(seq++, { forward: 1 })) });
+			server.step();
+			if (server.snapshotDue)
+				positions.push(snap(server, id!).you.mover.position.z);
+		}
+		// Past the first second (the queue settling and the run-up), every snapshot moved as far.
+		const steps = positions.slice(20).map((z, i, list) => (i === 0 ? null : list[i - 1]! - z)).slice(1);
+		for (const step of steps)
+			expect(step).toBeCloseTo(steps[0]!, 6);
+	});
+
+	it("moves everyone one input per tic, so pairs of inputs don't make others stutter", () =>
+	{
+		const { server, ids: [id] } = room("A");
+		// Inputs arrive two at a time, just after one snapshot and just before the next, out of
+		// step with the server's clock: each snapshot should still show two tics of progress.
+		const positions: number[] = [];
+		let seq = 0;
+		for (let t = 0; t < 80; t++)
+		{
+			if (t % 2 === 1)
+				server.receive(id!, { t: "input", inputs: [input(seq++, { forward: 1 }), input(seq++, { forward: 1 })] });
+			server.step();
+			if (server.snapshotDue)
+				positions.push(snap(server, id!).you.mover.position.z);
+		}
+		const steps = positions.slice(10).map((z, i, list) => (i === 0 ? null : list[i - 1]! - z)).slice(1);
+		for (const step of steps)
+			expect(step).toBeCloseTo(steps[0]!, 6);
+	});
+
 	it("traces shots against where the shooter saw the target, up to 0.6 s back", () =>
 	{
-		const { server, ids: [shooter, target] } = room("Shooter", "Target");
-		// Shooter at the first spawn (0, 8) facing -Z; the target spawns elsewhere. Walk the target
-		// in front of the shooter, record that, then move it away.
-		const sims = (server as unknown as { players: Map<number, { sim: PlayerSim }> }).players;
-		sims.get(target!)!.sim.mover.position.x = 0;
-		sims.get(target!)!.sim.mover.position.z = 0;
-		// Clients only ever see snapshot tics (every second one).
-		server.step();
-		server.step();
+		const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
+		const shooter = new Client(server, shooterId!).ready();
+		// The shooter is at the first spawn (0, 8), facing -Z. Stand the target in front of it, on a
+		// snapshot tic, then move it away.
+		place(server, targetId!, 0, 0);
 		const sawItAt = server.tick;
-		sims.get(target!)!.sim.mover.position.x = 5;
-		for (let i = 0; i < 5; i++)
-			server.step();
+		place(server, targetId!, 5, 0);
 
-		const seq = ready(server, shooter!);
 		// The 1911's first shot is exact: straight down -Z, through where the target was.
-		server.receive(shooter!, { t: "input", inputs: [input(seq, { fire: true, viewTick: sawItAt })] });
-		expect(snap(server, target!).you.alive).toBe(true);
-		const hits = snap(server, shooter!).events.filter((e) => e.e === "hit");
-		expect(hits).toHaveLength(1);
-		expect(snap(server, target!).players.find((p) => p.id === target)!.health).toBe(100 - 16);
+		const result = shooter.tic({ fire: true, viewTick: sawItAt });
+		expect(result.events.filter((e) => e.e === "hit")).toHaveLength(1);
+		expect(snap(server, targetId!).you.health).toBe(100 - 16);
 
 		// Seen where it is now, the same shot misses.
-		for (let i = 1; i <= 20; i++)
-		{
-			server.receive(shooter!, { t: "input", inputs: [input(seq + i)] });
-			server.step();
-		}
-		server.receive(shooter!, { t: "input", inputs: [input(seq + 21, { fire: true, viewTick: server.tick })] });
-		expect(snap(server, shooter!).events.filter((e) => e.e === "hit")).toHaveLength(0);
+		for (let i = 0; i < 20; i++)
+			shooter.tic();
+		expect(shooter.tic({ fire: true, viewTick: server.tick }).events.filter((e) => e.e === "hit")).toHaveLength(0);
 	});
 
 	it("kills and counts the frag; the dead respawn on a fresh fire or jump, after a second", () =>
 	{
-		const { server, ids: [shooter, target] } = room("Shooter", "Target");
-		const sims = (server as unknown as { players: Map<number, { sim: PlayerSim; health: number }> }).players;
-		sims.get(target!)!.sim.mover.position.x = 0;
-		sims.get(target!)!.sim.mover.position.z = 2;
-		sims.get(target!)!.health = 10;
-		const seq = ready(server, shooter!);
+		const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
+		const shooter = new Client(server, shooterId!).ready();
+		const target = new Client(server, targetId!);
 		// The target is holding fire as it dies.
-		server.receive(target!, { t: "input", inputs: [input(0, { fire: true })] });
-		server.receive(shooter!, { t: "input", inputs: [input(seq, { fire: true, viewTick: server.tick })] });
-		const events = snap(server, shooter!).events;
-		expect(events.find((e) => e.e === "kill")).toMatchObject({ killer: shooter, victim: target });
-		expect(snap(server, target!).you.alive).toBe(false);
-		expect(snap(server, target!).players.find((p) => p.id === shooter)!.frags).toBe(1);
+		target.tic({ fire: true });
+		place(server, targetId!, 0, 2, 10);
+		const kill = shooter.tic({ fire: true, viewTick: server.tick }).events.find((e) => e.e === "kill");
+		expect(kill).toMatchObject({ killer: shooterId, victim: targetId });
+		expect(snap(server, targetId!).players.find((p) => p.id === shooterId)!.frags).toBe(1);
 
-		let next = 1;
-		const press = (extra: Partial<NetInput>) =>
-		{
-			server.receive(target!, { t: "input", inputs: [input(next++, extra)] });
-			return snap(server, target!).you.alive;
-		};
 		// Still holding the trigger from before: not a fresh press, however long it's held.
 		for (let i = 0; i < 40; i++)
-		{
-			server.step();
-			expect(press({ fire: true })).toBe(false);
-		}
-		press({});
+			expect(target.tic({ fire: true }).you.alive).toBe(false);
 		// Nobody respawns on a timer.
 		for (let i = 0; i < 200; i++)
-			server.step();
-		expect(press({})).toBe(false);
-		expect(press({ jump: true })).toBe(true);
-		const after = snap(server, target!);
+			expect(target.tic().you.alive).toBe(false);
+		const after = target.tic({ jump: true });
+		expect(after.you.alive).toBe(true);
 		expect(after.you.health).toBe(100);
-		expect(after.players.find((p) => p.id === target)!.life).toBe(2);
+		expect(after.players.find((p) => p.id === targetId)!.life).toBe(2);
 	});
 
 	it("doesn't respawn on a press in the first second", () =>
 	{
-		const { server, ids: [shooter, target] } = room("Shooter", "Target");
-		const sims = (server as unknown as { players: Map<number, { sim: PlayerSim; health: number }> }).players;
-		sims.get(target!)!.sim.mover.position.x = 0;
-		sims.get(target!)!.sim.mover.position.z = 2;
-		sims.get(target!)!.health = 10;
-		const seq = ready(server, shooter!);
-		server.receive(shooter!, { t: "input", inputs: [input(seq, { fire: true, viewTick: server.tick })] });
-		for (let i = 0; i < 30; i++)
-			server.step();
-		server.receive(target!, { t: "input", inputs: [input(0, { fire: true })] });
-		expect(snap(server, target!).you.alive).toBe(false);
+		const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
+		const shooter = new Client(server, shooterId!).ready();
+		const target = new Client(server, targetId!);
+		place(server, targetId!, 0, 2, 10);
+		shooter.tic({ fire: true, viewTick: server.tick });
+		for (let i = 0; i < 25; i++)
+			target.tic();
+		expect(target.tic({ fire: true }).you.alive).toBe(false);
 	});
 
-	it("applies at most one input per server tic, banking a few, and acks the dropped ones", () =>
+	it("never runs more than one input per tic on average, and drains a burst quickly", () =>
 	{
 		const { server, ids: [id] } = room("A");
-		server.receive(id!, { t: "input", inputs: Array.from({ length: 30 }, (_, i) => input(i, { forward: 1 })) });
-		const result = snap(server, id!);
-		expect(result.ack).toBe(29);
-		// 18 banked inputs' worth of running, not 30.
-		const reference = new GameServer(classes, rangeArena(), rules);
-		const refId = reference.join("B").id;
-		reference.receive(refId, { t: "input", inputs: Array.from({ length: 18 }, (_, i) => input(i, { forward: 1 })) });
-		expect(snap(reference, refId).you.mover.position.z).toBeCloseTo(result.you.mover.position.z, 6);
+		// A hacked client sending two inputs every tic.
+		let seq = 0;
+		for (let t = 0; t < 100; t++)
+		{
+			server.receive(id!, { t: "input", inputs: [input(seq++, { forward: 1 }), input(seq++, { forward: 1 })] });
+			server.step();
+		}
+		const run = (server as unknown as { players: Map<number, { lastSeq: number; queue: unknown[] }> }).players.get(id!)!;
+		// Each run input acks its own seq; with the oldest thrown away, count what ran instead.
+		expect(run.queue.length).toBeLessThanOrEqual(35);
+		const ranAtMost = 100 + 18;
+		expect(snap(server, id!).you.weapon.tics).toBeLessThanOrEqual(ranAtMost);
+
+		// An honest client after a 0.4 s stall: the backlog is gone about two seconds later.
+		const honest = room("B");
+		const b = honest.ids[0]!;
+		let s = 0;
+		for (let t = 0; t < 20; t++)
+		{
+			honest.server.receive(b, { t: "input", inputs: [input(s++)] });
+			honest.server.step();
+		}
+		for (let t = 0; t < 14; t++)
+			honest.server.step();
+		honest.server.receive(b, { t: "input", inputs: Array.from({ length: 14 }, () => input(s++)) });
+		for (let t = 0; t < 70; t++)
+		{
+			honest.server.receive(b, { t: "input", inputs: [input(s++)] });
+			honest.server.step();
+		}
+		const queue = (honest.server as unknown as { players: Map<number, { queue: unknown[] }> }).players.get(b)!.queue;
+		expect(queue.length).toBeLessThanOrEqual(4);
 	});
 });

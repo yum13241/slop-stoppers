@@ -2,10 +2,14 @@
 // It knows nothing about sockets; the room's Durable Object feeds it messages and sends what it
 // returns, and the offline range runs the very same class inside the page.
 //
-// Inputs are simulated the moment they arrive, one tic each (QuakeWorld's way), rather than on
-// the server's clock. A client's prediction then runs exactly the steps the server will, and a
-// slow connection only delays your shots instead of changing them. A budget of one input per
-// server tic (with some slack for jitter) keeps a hacked client from running faster than everyone.
+// Each input is one tic of one player, and the client predicts by running the same steps. The
+// server queues them and runs one per player per server tic. Running them as they arrive (as
+// QuakeWorld did) looks jittery to everyone else: inputs come two tics at a time, so between two
+// snapshots a player would move 0, 2 or 4 tics' worth. The queue is a small jitter buffer: it
+// rides out inputs arriving in clumps (a slow machine runs several tics per frame), and when a
+// connection hiccups and it backs up, two inputs a tic drain it. Never faster than one a tic on
+// average, though, so a hacked client can't run faster than everyone else. How much cushion each
+// player gets depends on how evenly their own inputs arrive: a steady connection keeps one or two.
 import { ClassInfo } from "../defs/compile";
 import { ClientMessage, GameEvent, NetInput, PlayerSnapshot, RoomRules, ServerMessage, SNAPSHOT_INTERVAL } from "../net/protocol";
 import { damageScale, WeaponEvent } from "../sim/weapons";
@@ -14,10 +18,23 @@ import { MAX_HEALTH, PlayerSim, sanitizeInput } from "./player";
 import { playerBox, TraceTarget, traceBullets } from "./trace";
 
 /**
- * Inputs a player may bank: half a second, so a connection that stalls (TCP resending a lost
- * packet) and then delivers a burst doesn't lose inputs. Banking doesn't raise the average rate.
+ * Tics of catching up a player may bank: half a second, so after a connection stalls (TCP
+ * resending a lost packet) the burst that follows drains quickly. Banking doesn't raise the
+ * average rate.
  */
 const INPUT_BUDGET = 18;
+/**
+ * When the queue hasn't dropped below a player's cushion for BACKLOG_WINDOW tics, it's a backlog
+ * (not clumpy arrival), and inputs run two a tic until it's gone, to keep the delay down. The
+ * cushion comes from how unevenly their inputs have been arriving, within these bounds.
+ */
+const BACKLOG_WINDOW = 35;
+const MIN_CUSHION = 2;
+const MAX_CUSHION = 6;
+/** Inputs remembered for timing a player's connection: two seconds' worth. */
+const TIMING_WINDOW = 70;
+/** More than this many waiting (a second's worth), and the oldest are thrown away. */
+const MAX_QUEUE = 35;
 /** How far back a shot may rewind everyone else, in tics (0.6 s): past that, high ping pays. */
 const MAX_REWIND = 21;
 /**
@@ -44,7 +61,15 @@ interface ServerPlayer
 	/** Fire and jump in the last input, so a respawn needs a fresh press, not one held since dying. */
 	held: { fire: boolean; jump: boolean };
 	spawnYaw: number;
+	/** The last input run: what snapshots ack. */
 	lastSeq: number;
+	/** The last input queued, to ignore repeats. */
+	lastQueued: number;
+	queue: NetInput[];
+	/** The queue's length at the start of each recent tic, to tell a backlog from clumps. */
+	queueLengths: number[];
+	/** Arrival tic minus seq for recent inputs: how evenly they come (sets the cushion). */
+	arrivals: number[];
 	budget: number;
 	outbox: GameEvent[];
 	/** Where a dummy stands; players spawn at the arena's spawn spots. */
@@ -54,7 +79,7 @@ interface ServerPlayer
 export class GameServer
 {
 	tick = 0;
-	/** Inputs thrown away for arriving faster than the clock allows; shown in the HUD offline. */
+	/** Inputs thrown away because too many were waiting. */
 	droppedInputs = 0;
 	private nextId = 1;
 	private readonly players = new Map<number, ServerPlayer>();
@@ -108,8 +133,19 @@ export class GameServer
 		switch (message.t)
 		{
 			case "input":
-				for (const input of message.inputs.slice(0, INPUT_BUDGET * 2))
-					this.applyInput(player, input);
+				for (const input of message.inputs.slice(0, MAX_QUEUE))
+				{
+					if (!Number.isInteger(input?.seq) || input.seq <= player.lastQueued)
+						continue;
+					player.lastQueued = input.seq;
+					player.queue.push(input);
+					remember(player.arrivals, this.tick - input.seq);
+				}
+				while (player.queue.length > MAX_QUEUE)
+				{
+					player.queue.shift();
+					this.droppedInputs++;
+				}
 				return [];
 			case "ping":
 				return [{ t: "pong", time: message.time }];
@@ -118,13 +154,23 @@ export class GameServer
 		}
 	}
 
-	/** One server tic: respawns, the rewind history, and the input budget. */
+	/** One server tic: everyone's next input, dummies getting up, and the rewind history. */
 	step(): void
 	{
 		this.tick++;
 		for (const player of this.players.values())
 		{
 			player.budget = Math.min(INPUT_BUDGET, player.budget + 1);
+			player.queueLengths.push(player.queue.length);
+			if (player.queueLengths.length > BACKLOG_WINDOW)
+				player.queueLengths.shift();
+			const backlog = player.queueLengths.length === BACKLOG_WINDOW && Math.min(...player.queueLengths) >= cushion(player);
+			let count = backlog ? 2 : 1;
+			while (count-- > 0 && player.queue.length > 0 && player.budget >= 1)
+			{
+				player.budget--;
+				this.runInput(player, player.queue.shift()!);
+			}
 			if (player.dummy && !player.sim.alive && this.tick >= player.respawnAt)
 				this.respawn(player);
 		}
@@ -160,7 +206,7 @@ export class GameServer
 			};
 		});
 		const events = player.outbox.splice(0);
-		return { t: "snap", tick: this.tick, ack: player.lastSeq, you: { ...player.sim.save(), health: player.health, spawnYaw: player.spawnYaw }, players, events };
+		return { t: "snap", tick: this.tick, ack: player.lastSeq, queued: player.queue.length, queueLow: player.queueLengths.length > 0 ? Math.min(...player.queueLengths) : 0, you: { ...player.sim.save(), health: player.health, spawnYaw: player.spawnYaw }, players, events };
 	}
 
 	private add(name: string, dummy: boolean): ServerPlayer
@@ -168,7 +214,7 @@ export class GameServer
 		const id = this.nextId++;
 		const player: ServerPlayer = {
 			id, name, sim: new PlayerSim(this.classes, this.rules, id), health: MAX_HEALTH, frags: 0, deaths: 0, life: 0, dummy,
-			respawnAt: 0, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, budget: INPUT_BUDGET, outbox: [], home: null,
+			respawnAt: 0, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], budget: INPUT_BUDGET, outbox: [], home: null,
 		};
 		this.players.set(id, player);
 		return player;
@@ -200,18 +246,9 @@ export class GameServer
 		player.spawnYaw = best.yaw;
 	}
 
-	private applyInput(player: ServerPlayer, input: NetInput): void
+	private runInput(player: ServerPlayer, input: NetInput): void
 	{
-		if (!Number.isInteger(input.seq) || input.seq <= player.lastSeq)
-			return;
 		player.lastSeq = input.seq;
-		// Over budget: dropped, but still acked, so the client's prediction gets corrected.
-		if (player.budget < 1)
-		{
-			this.droppedInputs++;
-			return;
-		}
-		player.budget--;
 		const clean = sanitizeInput(input);
 		const pressed = (clean.fire && !player.held.fire) || (clean.jump && !player.held.jump);
 		player.held = { fire: clean.fire, jump: clean.jump };
@@ -330,4 +367,24 @@ export class GameServer
 				player.outbox.push(event);
 		}
 	}
+}
+
+function remember(list: number[], value: number): void
+{
+	list.push(value);
+	if (list.length > TIMING_WINDOW)
+		list.shift();
+}
+
+/**
+ * Inputs to keep waiting so a player's arrivals rarely leave the queue empty: how far their usual
+ * late arrivals trail their earliest (the 75th percentile, so one hiccup doesn't count).
+ */
+function cushion(player: { arrivals: number[] }): number
+{
+	if (player.arrivals.length < 10)
+		return MAX_CUSHION / 2;
+	const sorted = [...player.arrivals].sort((a, b) => a - b);
+	const spread = sorted[Math.floor(sorted.length * 0.75)]! - sorted[0]!;
+	return Math.min(MAX_CUSHION, Math.max(MIN_CUSHION, Math.ceil(spread) + 1));
 }

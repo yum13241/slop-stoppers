@@ -120,17 +120,21 @@ The room's Durable Object runs `GameServer` (`src/shared/game/server.ts`), which
 everything: movement, weapons, hits, health, deaths and respawns. The offline range runs the very
 same class in the page, so playing offline tests the netcode too.
 
-- Clients send their input for every tic (two tics per message). The server runs each input as it
-  arrives, one tic each, as QuakeWorld does, and lets a player bank at most half a second of them,
-  so nobody can run faster by sending more.
+- Clients send their input for every tic, two tics per message.
+- The server queues each player's inputs and runs one per tic, so everyone moves evenly however
+  their inputs arrive (in pairs, or in clumps from a slow machine). Each client runs its clock up
+  to 4% fast or slow to keep about one input waiting there: enough not to run dry, little enough
+  not to add delay. A real backlog (after a hiccup) runs two a tic until it's gone, but never
+  more than one a tic on average, so nobody can run faster by sending more.
 - Your own movement and gun are predicted: the client runs each input right away. Every snapshot
-  (17.5 a second) says which input the server reached and what your state was; if it differs from
+  (35 a second) says which input the server reached and what your state was; if it differs from
   what the client had at that input, the client takes the server's and replays the rest. The HUD
   counts these corrections. Normally it stays at 0.
-- Everyone else is drawn 4 tics (about 0.11 s) in the past, between snapshots. Each input says
-  which tic you were looking at, and the server rewinds everyone to it (up to 0.6 s) when it checks
-  that tic's shots, so you hit what you aimed at on your screen. The HUD's "hits" shows server-
-  confirmed hits against the ones your screen showed; they should match.
+- Everyone else is drawn slightly in the past, between snapshots: one tic plus however much the
+  snapshots' arrival jitters, so about 30-50 ms on a steady connection (the HUD shows it). Each
+  input says which tic you were looking at, and the server rewinds everyone to it (up to 0.6 s)
+  when it checks that tic's shots, so you hit what you aimed at on your screen. The HUD's "hits"
+  shows server-confirmed hits against the ones your screen showed; they should match.
 - Wall impacts from your own shots show at once; blood and damage numbers wait for the server.
 - Dying works like Doom's deathmatch: your view sinks to the floor, and you respawn by pressing fire
   or jump, after a second so the trigger you were holding doesn't do it. The spawn spot is the one
