@@ -43,6 +43,8 @@ const QUEUE_LOW_TARGET = 1.5;
 const KILLFEED_SECONDS = 6;
 /** Doom's death view: the eye sinks a unit a tic until it's 6 units off the floor. */
 const DEAD_VIEW_HEIGHT = 6 / UNITS_PER_METER;
+/** Doom's P_DeathThink: a dead player's view turns toward the killer 5 degrees a tic. */
+const DEATH_TURN = 5 * Math.PI / 180;
 /** The server's RESPAWN_DELAY: when the HUD starts saying how to respawn. */
 const RESPAWN_PROMPT_TICS = 35;
 
@@ -236,6 +238,25 @@ export async function startGame(): Promise<void>
 			respawned(mine, snap.you.spawnYaw);
 	}
 
+	/**
+	 * Doom's death view: turn toward whoever killed you, 5 degrees a tic, following them as they
+	 * move, and level the view out. With nobody to look at, stay put.
+	 */
+	function faceKiller(sim: PlayerSim): void
+	{
+		const at = killer === null ? null : remotes.positionOf(killer);
+		const step = (from: number, to: number) =>
+		{
+			const delta = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+			return Math.abs(delta) <= DEATH_TURN ? to : from + Math.sign(delta) * DEATH_TURN;
+		};
+		player.pitch = step(player.pitch, 0);
+		if (!at)
+			return;
+		const p = sim.mover.position;
+		player.yaw = step(player.yaw, Math.atan2(-(at.x - p.x), -(at.z - p.z)));
+	}
+
 	function respawned(mine: PlayerSnapshot, spawnYaw: number): void
 	{
 		myLife = mine.life;
@@ -297,6 +318,8 @@ export async function startGame(): Promise<void>
 				break;
 			}
 			case "kill":
+				if (event.victim === myId)
+					killer = event.killer === myId ? null : event.killer;
 				killfeed.push({ text: `${nameOf(event.killer)} [${tagOf(defs.classes, event.weapon)}] ${nameOf(event.victim)}`, until: now + KILLFEED_SECONDS });
 				break;
 			case "join":
@@ -393,7 +416,8 @@ export async function startGame(): Promise<void>
 	addEventListener("wheel", (e) => cycleWeapon(e.deltaY > 0 ? 1 : -1));
 	addEventListener("mousemove", (e) =>
 	{
-		if (document.pointerLockElement !== canvas)
+		// The dead don't look around; the view turns toward the killer instead.
+		if (document.pointerLockElement !== canvas || (me && !me.alive))
 			return;
 		const sensitivity = 0.0022 / (me?.weapon.zoomFactor ?? 1);
 		player.yaw -= e.movementX * sensitivity;
@@ -464,6 +488,7 @@ export async function startGame(): Promise<void>
 		reload: (on: boolean) => { buttons.reload = on; pressed.reload ||= on; },
 		key: (code: string, on: boolean) => { if (on) keys.add(code); else keys.delete(code); },
 		look: (yaw: number, pitch: number) => { player.yaw = yaw; player.pitch = pitch; },
+		view: () => ({ ...player }),
 		hand: (hand: "center" | "right" | "left") => { viewmodel.hand = hand; },
 		blood: (color: BloodColor) => { effects.bloodColor = color; },
 		effects,
@@ -486,6 +511,8 @@ export async function startGame(): Promise<void>
 	/** Eye height while dead (meters above the feet), sinking; null while alive. */
 	let deadHeight: number | null = null;
 	let deadTics = 0;
+	/** Who killed you last, for the death view to turn toward; null for nobody (or yourself). */
+	let killer: number | null = null;
 
 	function eyeOf(sim: PlayerSim): THREE.Vector3
 	{
@@ -521,6 +548,8 @@ export async function startGame(): Promise<void>
 		const events = me.step(input, arena.solids);
 		deadHeight = me.alive ? null : Math.max(DEAD_VIEW_HEIGHT, (deadHeight ?? me.params.viewHeight) - 1 / UNITS_PER_METER);
 		deadTics = me.alive ? 0 : deadTics + 1;
+		if (!me.alive)
+			faceKiller(me);
 		predicted.set(input.seq, me.save());
 		unacked.push(input);
 		outgoing.push(input);

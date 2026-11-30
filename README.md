@@ -143,10 +143,11 @@ same class in the page, so playing offline tests the netcode too.
   Steady high ping keeps its full rewind. Players whose inputs have stopped show as lagging on
   the scoreboard.
 - Wall impacts from your own shots show at once; blood and damage numbers wait for the server.
-- Dying works like Doom's deathmatch: your view sinks to the floor, and you respawn by pressing fire
-  or jump, after a second so the trigger you were holding doesn't do it. The button you respawned
-  with does nothing until you let go of it, so you don't hop or shoot the moment you appear. The
-  spawn spot is the one farthest from everyone. Practice dummies get up on their own.
+- Dying works like Doom's deathmatch: your view sinks to the floor and turns toward whoever killed
+  you (the mouse does nothing while you're dead), and you respawn by pressing fire or jump, after a
+  second so the trigger you were holding doesn't do it. The button you respawned with does nothing
+  until you let go of it, so you don't hop or shoot the moment you appear. The spawn spot is the
+  one farthest from everyone. Practice dummies get up on their own.
 - Sounds that happen before a window has been clicked are dropped: browsers keep a page silent
   until then.
 
