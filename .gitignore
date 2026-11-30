@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.wrangler/
+# Raw downloads; the converted models in public/game/models are what ships.
+graphics/
+# Symlinks to local reference material.
+inbox/
