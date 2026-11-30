@@ -47,6 +47,15 @@ export const WEAPON_CONSTANTS: ReadonlyMap<string, Value> = new Map<string, Valu
 	["CHAN_VOICE", 2],
 	["CHAN_ITEM", 3],
 	["CHAN_BODY", 4],
+	// A_StartSound flags and attenuations. Only OVERLAP and NOSTOP do anything yet.
+	["CHANF_DEFAULT", 0],
+	["CHANF_LOOP", 256],
+	["CHANF_NOSTOP", 4096],
+	["CHANF_OVERLAP", 8192],
+	["ATTN_NONE", 0],
+	["ATTN_NORM", 1],
+	["ATTN_IDLE", 1.001],
+	["ATTN_STATIC", 3],
 	// Weapon.ReloadMode, RRWM's EReloadMode.
 	["RM_FULLAUTO", 0],
 	["RM_SEMIAUTO", 1],
@@ -88,7 +97,11 @@ export type WeaponEvent =
 	 * double-barrel's barrels flash one at a time. Absent: every muzzle (no clip, or A_GunFlash).
 	 */
 	| { type: "flash"; weapon: string; rounds?: number[] }
-	| { type: "sound"; name: string }
+	/**
+	 * A_StartSound. channel 0 (CHAN_AUTO) never cuts anything off; any other channel stops the
+	 * sound already playing on it unless flags has CHANF_OVERLAP. pitch multiplies SNDINFO's.
+	 */
+	| { type: "sound"; name: string; channel: number; flags: number; volume: number; attenuation: number; pitch: number }
 	| { type: "zoom"; factor: number }
 	| { type: "switched"; weapon: string };
 
@@ -787,9 +800,16 @@ action("A_WeaponRotate", (user, [pitch, yaw, roll]) =>
 });
 action("A_SetSprite", (user, [name]) => { user.psprite.sprite = String(name); });
 
-const sound: ActionFn = (user, [name]) => user.events.push({ type: "sound", name: String(name ?? "") });
-action("A_StartSound", sound);
-action("A_PlaySound", sound);
+// GZDoom's defaults: CHAN_BODY, full volume, ATTN_NORM, and pitch 0 meaning "as defined".
+action("A_StartSound", (user, [name, channel, flags, volume, attenuation, pitch]) =>
+{
+	user.events.push({ type: "sound", name: String(name ?? ""), channel: num(channel, 4), flags: num(flags, 0), volume: num(volume, 1), attenuation: num(attenuation, 1), pitch: num(pitch, 0) || 1 });
+});
+// The older one: (sound, channel, volume, looping, attenuation, local, pitch). Looping isn't supported.
+action("A_PlaySound", (user, [name, channel, volume, _looping, attenuation, _local, pitch]) =>
+{
+	user.events.push({ type: "sound", name: String(name ?? ""), channel: num(channel, 4), flags: 0, volume: num(volume, 1), attenuation: num(attenuation, 1), pitch: num(pitch, 0) || 1 });
+});
 
 // Accepted so GZDoom habits don't spam warnings; they have nothing to do in our game (yet).
 for (const name of ["A_Light0", "A_Light1", "A_Light2", "A_SetCrosshair", "A_AlertMonsters", "A_Recoil", "A_CheckReload"])

@@ -1,0 +1,66 @@
+// Sound definitions, like GZDoom's SNDINFO: a logical name, then a file under sounds/. DECORATE
+// plays logical names: A_StartSound("weapons/1911/fire", CHAN_WEAPON, CHANF_OVERLAP).
+// The files are cut and converted from the raw downloads by `npm run assets` (see
+// tools/asset-manifest.json); public/game/sounds/CREDITS.json says where each one came from.
+//
+//   $random name { a b c }     one of these logical names, picked each time it plays
+//   $alias name other          another name for the same sound
+//   $volume name 0.8
+//   $pitchset name 0.96 1.04   playback rate; with two numbers, random between them each time
+//   $limit name 4              at most this many playing at once; another one stops the oldest
+//   $attenuation name 0.5      under 1 carries further, over 1 dies off sooner, 0 is heard everywhere
+//
+// Automatic weapons fire with CHANF_OVERLAP so each shot's tail rings out under the next one;
+// $limit keeps that from piling up. A little $pitchset keeps fast fire from sounding like a loop.
+
+weapons/1911/fire		weapons/1911-fire.mp3
+$pitchset weapons/1911/fire 0.97 1.03
+$limit weapons/1911/fire 4
+
+weapons/akm/fire		weapons/akm-fire.mp3
+$pitchset weapons/akm/fire 0.96 1.04
+$limit weapons/akm/fire 5
+
+weapons/mp40/fire		weapons/mp40-fire.mp3
+$pitchset weapons/mp40/fire 0.95 1.05
+$limit weapons/mp40/fire 6
+
+// The plain version of the AKM's recording, pitched up for a smaller round.
+weapons/famas/fire		weapons/famas-fire.mp3
+$pitchset weapons/famas/fire 1.06 1.1
+$limit weapons/famas/fire 4
+
+weapons/sks/fire		weapons/sks-fire.mp3
+$pitchset weapons/sks/fire 0.98 1.02
+
+weapons/awm/fire1		weapons/awm-fire1.mp3
+weapons/awm/fire2		weapons/awm-fire2.mp3
+$random weapons/awm/fire { weapons/awm/fire1 weapons/awm/fire2 }
+weapons/awm/bolt		weapons/awm-bolt.mp3
+
+weapons/izh43/fire		weapons/izh43-fire.mp3
+weapons/izh43/open		weapons/izh43-open.mp3
+weapons/izh43/load1		weapons/izh43-load1.mp3
+weapons/izh43/load2		weapons/izh43-load2.mp3
+$random weapons/izh43/load { weapons/izh43/load1 weapons/izh43/load2 }
+weapons/izh43/close		weapons/izh43-close.mp3
+
+// Pulling the trigger with nothing loaded.
+weapons/dryfire			weapons/dryfire.mp3
+
+// A bullet hitting the world, and one hitting a player.
+bullet/impact1			impacts/impactGeneric_light_000.mp3
+bullet/impact2			impacts/impactGeneric_light_001.mp3
+bullet/impact3			impacts/impactGeneric_light_002.mp3
+bullet/impact4			impacts/impactGeneric_light_003.mp3
+bullet/impact5			impacts/impactGeneric_light_004.mp3
+$random bullet/impact { bullet/impact1 bullet/impact2 bullet/impact3 bullet/impact4 bullet/impact5 }
+$limit bullet/impact 6
+
+bullet/flesh1			impacts/impactPunch_medium_000.mp3
+bullet/flesh2			impacts/impactPunch_medium_001.mp3
+bullet/flesh3			impacts/impactPunch_medium_002.mp3
+bullet/flesh4			impacts/impactPunch_medium_003.mp3
+bullet/flesh5			impacts/impactPunch_medium_004.mp3
+$random bullet/flesh { bullet/flesh1 bullet/flesh2 bullet/flesh3 bullet/flesh4 bullet/flesh5 }
+$limit bullet/flesh 4

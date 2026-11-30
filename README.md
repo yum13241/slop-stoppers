@@ -8,7 +8,7 @@ MODELDEF dialect, so balancing means editing text files, not code.
 
 ```sh
 npm install
-npm run assets   # converts the packs in graphics/ into public/game/models (already done once)
+npm run assets   # converts graphics/ and sounds/ into public/game (already done; needs unzip, ImageMagick, ffmpeg)
 npm run dev      # http://localhost:5173
 ```
 
@@ -17,6 +17,7 @@ npm run dev      # http://localhost:5173
   color, **F5 reloads the weapon files and models** after you edit them.
 - `/?gallery` shows every converted model side by side, for checking new assets.
 - `?scale=0.5` renders at half resolution, for weak GPUs.
+- `?volume=0.2` sets the master volume (default 0.5).
 - `?blood=purple` (or B in the range) turns blood purple, for events where red is too much.
 
 ```sh
@@ -36,12 +37,13 @@ npm run worker:dev # build, then Worker + room Durable Object locally (serves di
 |---|---|
 | `public/game/decorate.txt` | Root DECORATE file; `#include`s the rest of `public/game/decorate/` |
 | `public/game/modeldef.txt` | Sprite+frame to model+clip mapping, plus the shared color palette |
-| `src/shared/defs/` | Tokenizer, DECORATE parser/compiler, MODELDEF parser |
+| `public/game/sndinfo.txt` | Sound names to files, like GZDoom's SNDINFO |
+| `src/shared/defs/` | Tokenizer, DECORATE parser/compiler, MODELDEF and SNDINFO parsers |
 | `src/shared/sim/weapons.ts` | The weapon state machine (runs on client and, later, the server) |
 | `src/shared/sim/movement.ts` | Player movement and box collision (Quake or Doom style, from DECORATE) |
-| `src/client/` | Range, gallery, viewmodel, model loading |
+| `src/client/` | Range, gallery, viewmodel, model loading, sound playback |
 | `src/server/worker.ts` | Worker + `Room` Durable Object (currently just relays messages) |
-| `tools/` | Asset converter (FBX to glTF) and its manifest |
+| `tools/` | Asset converters (FBX to glTF, sound cutting) and their manifest |
 
 ## DECORATE dialect
 
@@ -64,6 +66,9 @@ It reads like GZDoom's DECORATE, with these differences:
 - New: `A_ZoomToggle`, `Weapon.ZoomFactor`, `Weapon.ZoomSpread` (spread multiplier while zoomed).
 - New: `A_WeaponRotate(pitch, yaw, roll)` for 3D viewmodels, alongside `A_WeaponOffset`.
 - New: `A_SetSprite("Name")` swaps the sprite and keeps the frame.
+- `A_StartSound(sound, channel, flags, volume, attenuation, pitch)` and the older `A_PlaySound`
+  work like GZDoom's: a sound on a busy channel cuts off the one playing there, except on
+  `CHAN_AUTO` or with `CHANF_OVERLAP`; `CHANF_NOSTOP` skips it instead. Looping isn't supported yet.
 - Bullets stop at Doom's `MISSILERANGE`, 2048 units (64 m). `Weapon.Range` changes it per weapon;
   `A_FireBullets`' 7th argument changes it per shot, like GZDoom.
 - New: `Weapon.Falloff near, far, fraction` (meters): full damage up to `near`, blending to
@@ -98,6 +103,28 @@ Modeled on RRWM, a reloading library for GZDoom weapons, built into `Weapon` ins
 - Unlike RRWM, a clip loads one round at a time even when a shot takes more (`AmmoUse 2`), so a
   gun can be left holding an odd number. The IZH-43 does it the other way: each barrel is its
   own one-shell shot, and Fire with both loaded calls `A_FireBullets` twice.
+
+## SNDINFO dialect
+
+`public/game/sndinfo.txt` maps the names DECORATE plays to files under `public/game/sounds/`:
+
+```
+weapons/awm/fire1		weapons/awm-fire1.mp3
+weapons/awm/fire2		weapons/awm-fire2.mp3
+$random weapons/awm/fire { weapons/awm/fire1 weapons/awm/fire2 }
+$pitchset weapons/akm/fire 0.96 1.04    // a random playback rate each time
+$limit weapons/akm/fire 5               // at most 5 at once; another one stops the oldest
+```
+
+Also `$alias`, `$volume` and `$attenuation`. Settings on the name you play win over the ones on
+the sound it leads to. Other GZDoom directives load as warnings. A name that refers to a sound
+that isn't defined is an error when the file loads. Your own weapon's sounds aren't positional;
+everything else comes from where it happened, full volume out to about 6 m and silent past 37 m
+(GZDoom's 200 and 1200 units) at attenuation 1.
+
+The files are cut out of the raw downloads in `sounds/` by `npm run assets` (`tools/convert-sounds.mjs`,
+driven by the `sounds` list in `tools/asset-manifest.json`): trimmed, faded out, mixed to mono,
+peak-normalized and encoded as MP3, which every browser can decode.
 
 ## Movement
 

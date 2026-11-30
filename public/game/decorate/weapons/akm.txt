@@ -21,7 +21,7 @@ Weapon SS_AKM : SS_Weapon
 			Loop
 
 		Fire:
-			AKMFire A 2 { A_FireBullets(3.5, 2, 1, 12); A_WeaponOffset(0, 36); }
+			AKMFire A 2 { A_FireBullets(3.5, 2, 1, 12); A_StartSound("weapons/akm/fire", CHAN_WEAPON, CHANF_OVERLAP); A_WeaponOffset(0, 36); }
 			AKM A 1 A_WeaponOffset(0, 32)
 			AKM A 1 A_ReFire
 			Goto Ready

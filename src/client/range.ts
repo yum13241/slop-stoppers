@@ -1,10 +1,11 @@
 // Firing range: walk around and shoot the roster at blocky targets. Weapons run entirely from
-// public/game/decorate.txt and modeldef.txt; press R to reload them after editing.
+// public/game/decorate.txt and modeldef.txt; press F5 to reload them after editing.
 import * as THREE from "three";
 import { ClassInfo } from "../shared/defs/compile";
 import { Aabb, moveParams, PlayerMover, UNITS_PER_METER } from "../shared/sim/movement";
 import { SimRandom } from "../shared/sim/random";
 import { damageScale, TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
+import { SoundPlayer } from "./audio";
 import { GameDefs, loadGameDefs } from "./defs-loader";
 import { ModelInstance, ModelLibrary } from "./models";
 import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
@@ -63,6 +64,8 @@ export async function startRange(): Promise<void>
 	const library = new ModelLibrary();
 	let defs = await loadGameDefs();
 	const viewmodel = new Viewmodel(defs, library);
+	const sounds = new SoundPlayer(Number(params.get("volume") ?? 0.5));
+	void sounds.setSounds(defs.sounds);
 	// Hitboxes are the player's collision box, like Doom and Quake (32 units wide, 56 tall).
 	const hitbox = moveParams(defs.classes.get("ss_player")!);
 	const targets = await spawnTargets(scene, library, hitbox.radius, hitbox.height);
@@ -185,6 +188,7 @@ export async function startRange(): Promise<void>
 			user.select(current);
 			library.clear();
 			viewmodel.setDefs(defs);
+			void sounds.setSounds(defs.sounds);
 			playerClasses = playerClassesOf(defs);
 			playerClass = Math.min(playerClass, playerClasses.length - 1);
 			mover.params = moveParams(playerClasses[playerClass]!);
@@ -210,6 +214,7 @@ export async function startRange(): Promise<void>
 		effects,
 		shots: () => shotsFired,
 		viewmodel,
+		sounds,
 		state: () => ({ weapon: user.ready?.info.name, sprite: user.psprite.sprite, frame: user.psprite.frame, y: user.psprite.y, lastHit }),
 	};
 
@@ -250,6 +255,10 @@ export async function startRange(): Promise<void>
 			case "zoom":
 				zoom = event.factor;
 				break;
+			// Your own weapon: on your channels, not positional.
+			case "sound":
+				sounds.play(event.name, { source: mover, channel: event.channel, flags: event.flags, volume: event.volume, attenuation: event.attenuation, pitch: event.pitch });
+				break;
 		}
 	}
 
@@ -262,6 +271,8 @@ export async function startRange(): Promise<void>
 		const damageByTarget = new Map<Target, number>();
 		const hitPoints = new Map<Target, THREE.Vector3[]>();
 		let hitDistance = 0;
+		// One impact sound per shot, not one per pellet.
+		let impact: THREE.Vector3 | null = null;
 
 		for (const bullet of event.bullets)
 		{
@@ -309,7 +320,10 @@ export async function startRange(): Promise<void>
 				hitDistance = best;
 			}
 			else if (hitSomething)
+			{
 				effects.gunshot(end, origin, bullet.damage);
+				impact ??= end;
+			}
 		}
 
 		for (const [target, damage] of damageByTarget)
@@ -320,10 +334,13 @@ export async function startRange(): Promise<void>
 			const points = hitPoints.get(target)!;
 			const center = points.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(points.length);
 			effects.blood(center, origin, damage);
+			sounds.play("bullet/flesh", { position: center });
 			showDamage(labels, camera, target.box.getCenter(new THREE.Vector3()).setY(target.box.max.y + 0.2), Math.round(damage));
 			if (target.health <= 0)
 				killTarget(target);
 		}
+		if (impact)
+			sounds.play("bullet/impact", { position: impact });
 		if (damageByTarget.size > 0)
 		{
 			const total = [...damageByTarget.values()].reduce((a, b) => a + b, 0);
@@ -364,6 +381,7 @@ export async function startRange(): Promise<void>
 		camera.aspect = width / height;
 		camera.updateProjectionMatrix();
 		camera.updateMatrixWorld();
+		sounds.updateListener(camera);
 
 		const flashColor = new THREE.Color(effects.bloodHex);
 		for (const target of targets)

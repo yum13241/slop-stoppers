@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ClassInfo, compileClasses, loadDecorate } from "../src/shared/defs/compile";
 import { parseDecorate } from "../src/shared/defs/decorate";
+import { parseSndInfo, resolveSound } from "../src/shared/defs/sndinfo";
 import { SimRandom } from "../src/shared/sim/random";
 import { damageScale, DEFAULT_SWITCH_SPEED, KNOWN_WEAPON_ACTIONS, WEAPON_BOTTOM, WEAPON_CONSTANTS, WEAPON_TOP, WeaponEvent, WeaponInput, WeaponUser } from "../src/shared/sim/weapons";
 
@@ -420,5 +421,54 @@ describe("bobbing", () =>
 		expect(user.bob).toBe(true);
 		run(user, firing, 3);
 		expect(user.bob).toBe(false);
+	});
+});
+
+describe("sounds", () =>
+{
+	const sounds = (events: WeaponEvent[]) => events.filter((e): e is Extract<WeaponEvent, { type: "sound" }> => e.type === "sound");
+
+	it("plays the IZH43's shot, then its reload: open, a shell per barrel, close", () =>
+	{
+		const user = armed("SS_IZH43");
+		const played = sounds(run(user, firing, 1));
+		expect(played).toEqual([{ type: "sound", name: "weapons/izh43/fire", channel: 1, flags: 8192, volume: 1, attenuation: 1, pitch: 0.92 }]);
+		const reload = sounds(run(user, idle, 60));
+		expect(reload.map((e) => e.name)).toEqual(["weapons/izh43/open", "weapons/izh43/load", "weapons/izh43/load", "weapons/izh43/close"]);
+		// CHAN_AUTO: handling noise never cuts off the shot still ringing out.
+		expect(reload.every((e) => e.channel === 0)).toBe(true);
+	});
+
+	it("clicks when the trigger is pulled with nothing loaded and nothing to load", () =>
+	{
+		const user = armed("SS_IZH43");
+		user.ammo.set("ss_shells", 0);
+		run(user, firing, 3);
+		run(user, idle, 80);
+		expect(sounds(run(user, firing, 1)).map((e) => e.name)).toEqual(["weapons/dryfire"]);
+	});
+
+	it("only plays sounds that sndinfo.txt defines, from files that exist", () =>
+	{
+		const root = join(__dirname, "../public/game");
+		const info = parseSndInfo(readFileSync(join(root, "sndinfo.txt"), "utf8"), "sndinfo.txt");
+		expect(info.warnings).toEqual([]);
+		for (const def of info.sounds.values())
+		{
+			if (def.file)
+				expect(existsSync(join(root, "sounds", def.file)), def.file).toBe(true);
+		}
+		for (const weapon of classes.values())
+		{
+			for (const state of weapon.states)
+			{
+				for (const action of state.actions)
+				{
+					const name = action.args[0];
+					if (action.name.toLowerCase() === "a_startsound" && name?.kind === "string")
+						expect(resolveSound(info, name.value, () => 0), `${weapon.name} plays ${name.value}`).not.toBeNull();
+				}
+			}
+		}
 	});
 });

@@ -21,11 +21,11 @@ Weapon SS_FAMAS : SS_Weapon
 			Loop
 
 		Fire:
-			FAMASFire A 2 A_FireBullets(1.5, 1, 1, 14)
+			FAMASFire A 2 { A_FireBullets(1.5, 1, 1, 14); A_StartSound("weapons/famas/fire", CHAN_WEAPON, CHANF_OVERLAP); }
 			FAMAS A 1
-			FAMASFire A 2 A_FireBullets(1.5, 1, -1, 14)
+			FAMASFire A 2 { A_FireBullets(1.5, 1, -1, 14); A_StartSound("weapons/famas/fire", CHAN_WEAPON, CHANF_OVERLAP); }
 			FAMAS A 1
-			FAMASFire A 2 A_FireBullets(1.5, 1, -1, 14)
+			FAMASFire A 2 { A_FireBullets(1.5, 1, -1, 14); A_StartSound("weapons/famas/fire", CHAN_WEAPON, CHANF_OVERLAP); }
 			FAMAS A 10
 			FAMAS A 0 A_ReFire
 			Goto Ready
