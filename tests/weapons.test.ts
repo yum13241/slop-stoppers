@@ -150,19 +150,35 @@ describe("weapon sim", () =>
 		expect(user.ready!.loaded).toBe(0);
 	});
 
-	it("fires the last barrel alone on primary, and reloading takes one shell per barrel", () =>
+	it("reloads instead of firing a lone barrel on primary, one shell per empty barrel", () =>
 	{
 		const user = armed("SS_IZH43");
 		const shells = () => user.ammo.get("ss_shells")!;
 		const before = shells();
 		run(user, altFiring, 1);
 		run(user, idle, 20);
+		expect(user.ready!.loaded).toBe(1);
+		expect(hitscans(run(user, firing, 1))).toHaveLength(0);
+		run(user, idle, 60);
+		expect(user.ready!.loaded).toBe(2);
+		expect(shells()).toBe(before - 1);
+
+		// Both barrels again, so the next Fire is the full 20 pellets.
+		const both = hitscans(run(user, firing, 3));
+		expect(both).toHaveLength(1);
+		expect(both[0]!.bullets).toHaveLength(20);
+	});
+
+	it("fires a lone barrel on primary when there are no shells to reload it with", () =>
+	{
+		const user = armed("SS_IZH43");
+		user.ammo.set("ss_shells", 0);
+		run(user, altFiring, 1);
+		run(user, idle, 20);
 		const lone = hitscans(run(user, firing, 3));
 		expect(lone).toHaveLength(1);
 		expect(lone[0]!.bullets).toHaveLength(10);
-		run(user, idle, 60);
-		expect(user.ready!.loaded).toBe(2);
-		expect(shells()).toBe(before - 2);
+		expect(user.ready!.loaded).toBe(0);
 	});
 
 	it("sits empty with no shells instead of firing or reloading forever", () =>

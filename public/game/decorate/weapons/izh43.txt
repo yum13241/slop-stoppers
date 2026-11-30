@@ -2,9 +2,11 @@
 // when you reload, so a full reload costs 2 shells.
 //  - Fire: both barrels, as the Super Shotgun does it: 20 pellets in an 11.2 x 7.1 degree cone,
 //    each rolling Doom's 5 x 1d3 damage (200 on average point blank, 300 in theory). Kills ~94% of
-//    the time at 5 m, ~45% at 8 m. With one barrel left, it fires that one.
+//    the time at 5 m, ~45% at 8 m.
 //  - AltFire: one barrel, 10 pellets, about half the damage, and you can follow up with the other
 //    barrel quickly, e.g. to finish someone off.
+//  - Fire with one barrel left reloads the empty one instead of firing. There's no reload key, so
+//    this is how you top up after an AltFire. Out of shells, it fires the last barrel instead.
 // No damage falloff: the spread is what limits its range, like in Doom. The reload is owed if you
 // switch away mid-cycle, but you can switch away (to finish someone with the 1911) right after a shot.
 
@@ -32,7 +34,8 @@ Weapon SS_IZH43 : SS_Weapon
 
 		Fire:
 			IZH43 A 0 A_JumpIfChambered(2, "FireBoth")
-			Goto AltFire
+			IZH43 A 0 A_JumpIfNoAmmo("AltFire")
+			Goto Cycle
 
 		// Doom 64's Super Shotgun timing. Doom 64 runs at 30 tics a second and its shot takes 46 of
 		// them (1, 4 fire, 7, 5, 5, 5, 5, 5 load, 4 close, 5 refire), so at our 35 that's 54 tics,
