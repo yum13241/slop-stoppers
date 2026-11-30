@@ -84,6 +84,11 @@ export class SoundPlayer
 
 	play(name: string, options: PlayOptions = {}): void
 	{
+		// Until the page gets its first click, the browser keeps audio paused, and a paused clock
+		// doesn't move: anything started now would all play at once on that click, long after
+		// it happened. A sound you couldn't hear when it happened is just gone.
+		if (this.context.state !== "running")
+			return;
 		const resolved = resolveSound(this.info, name, (count) => Math.floor(Math.random() * count));
 		if (!resolved)
 		{

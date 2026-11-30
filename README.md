@@ -147,6 +147,8 @@ same class in the page, so playing offline tests the netcode too.
   or jump, after a second so the trigger you were holding doesn't do it. The button you respawned
   with does nothing until you let go of it, so you don't hop or shoot the moment you appear. The
   spawn spot is the one farthest from everyone. Practice dummies get up on their own.
+- Sounds that happen before a window has been clicked are dropped: browsers keep a page silent
+  until then.
 
 ## Running dry
 
