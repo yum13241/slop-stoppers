@@ -9,7 +9,8 @@
 		"build": "vite build",
 		"test": "vitest run",
 		"typecheck": "tsc --noEmit",
-		"assets": "node tools/convert-assets.mjs",
+		"assets": "node tools/convert-assets.mjs && node tools/convert-sounds.mjs",
+		"assets:sounds": "node tools/convert-sounds.mjs",
 		"worker:dev": "vite build && wrangler dev",
 		"worker:watch": "vite build --watch"
 	},

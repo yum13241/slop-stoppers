@@ -1,5 +1,5 @@
 {
-	"comment": "Which files from graphics/*.zip end up in public/game/models. Lengths are in meters along the barrel; rotate is degrees XYZ applied before normalizing so the muzzle points -Z.",
+	"comment": "Which files from graphics/*.zip and sounds/ end up in public/game. Lengths are in meters along the barrel; rotate is degrees XYZ applied before normalizing so the muzzle points -Z. Sound times are seconds into the source file.",
 	"packs": {
 		"fpsguns": { "zip": "graphics/Animated FPS Guns - Jun 2018-20261129T195912Z-1-001.zip", "root": "Animated FPS Guns - Jun 2018", "author": "Quaternius", "license": "CC0-1.0", "stripRootMotion": true },
 		"ugp": { "zip": "graphics/Ultimate Gun Pack - July 2019-20261129T195922Z-1-001.zip", "root": "Ultimate Gun Pack - July 2019", "author": "Quaternius", "license": "CC0-1.0", "linearColors": true },
@@ -24,5 +24,36 @@
 		{ "out": "pickups/crate.glb", "pack": "blaster", "file": "Models/GLB format/crate-small.glb" },
 		{ "out": "pickups/Textures/colormap.png", "pack": "blaster", "file": "Models/GLB format/Textures/colormap.png" },
 		{ "out": "players/", "pack": "blocky", "glob": "Models/GLB format/" }
+	],
+	"soundPacks": {
+		"impacts": { "zip": "sounds/kenney_impact-sounds.zip", "root": "", "author": "Kenney", "license": "CC0-1.0" },
+		"pistol": { "file": "sounds/395789__nioczkus__darkscape-1911-a1.aiff", "author": "nioczkus", "url": "https://freesound.org/s/395789/", "license": "CC0-1.0" },
+		"ak": { "file": "sounds/855842__serutonin-deprivd__an-ak-47-being-shot-has-distinctive-metallic-kalashnikov-esque-report-punchy-sounding.wav", "author": "serøutōnin//deprivəd", "url": "https://freesound.org/s/855842/", "license": "CC0-1.0" },
+		"akplain": { "file": "sounds/855841__serutonin-deprivd__an-ak-47-being-shot-has-distinctive-metallic-kalashnikov-esque-report.wav", "author": "serøutōnin//deprivəd", "url": "https://freesound.org/s/855841/", "license": "CC0-1.0" },
+		"smg": { "file": "sounds/249779__tehlordoswag420__smgshoot2.wav", "author": "tehlordoswag420", "url": "https://freesound.org/s/249779/", "license": "CC0-1.0" },
+		"rifle": { "file": "sounds/686074__1234thekrebwgus__a-rifle-gun-shot.mp3", "author": "1234Thekrebwgus", "url": "https://freesound.org/s/686074/", "license": "CC0-1.0" },
+		"sniper": { "file": "sounds/816114__qubodup__fps-sniper-shot.wav", "author": "qubodup", "url": "https://freesound.org/s/816114/", "license": "CC0-1.0" },
+		"sniperalt": { "file": "sounds/816113__qubodup__fps-sniper-shot-alt.wav", "author": "qubodup", "url": "https://freesound.org/s/816113/", "license": "CC0-1.0" },
+		"spas": { "file": "sounds/882375__serutonin-deprivd__a-spas-12-shotgun-being-shot-once-has-metallic-sort-of-action-one-take.wav", "author": "serøutōnin//deprivəd", "url": "https://freesound.org/s/882375/", "license": "CC0-1.0" },
+		"spasload": { "file": "sounds/882671__serutonin-deprivd__a-spas-12-shotgun-being-loaded-with-3-shells-and-cocked.wav", "author": "serøutōnin//deprivəd", "url": "https://freesound.org/s/882671/", "license": "CC0-1.0" },
+		"dryfire": { "file": "sounds/740316__fossarts__daisy-powerline-880-dry-fired-without-pumps-1.wav", "author": "FOSSarts", "url": "https://freesound.org/s/740316/", "license": "CC0-1.0" }
+	},
+	"sounds": [
+		{ "out": "weapons/1911-fire.mp3", "pack": "pistol", "start": 0, "end": 1.2, "fadeOut": 0.5, "gain": 0 },
+		{ "out": "weapons/akm-fire.mp3", "pack": "ak", "start": 0, "end": 1.2, "fadeOut": 0.4, "gain": 0 },
+		{ "out": "weapons/mp40-fire.mp3", "pack": "smg", "start": 0.04, "end": 0.7, "fadeOut": 0.3, "gain": -3 },
+		{ "out": "weapons/famas-fire.mp3", "pack": "akplain", "start": 0, "end": 0.9, "fadeOut": 0.4, "gain": 0 },
+		{ "out": "weapons/sks-fire.mp3", "pack": "rifle", "start": 0.02, "end": 0.86, "fadeOut": 0.3, "gain": 0 },
+		{ "out": "weapons/awm-bolt.mp3", "pack": "rifle", "start": 0.87, "end": 1.6, "fadeOut": 0.15, "gain": 0 },
+		{ "out": "weapons/awm-fire1.mp3", "pack": "sniper", "start": 0, "end": 1.55, "fadeOut": 0.5, "gain": 0 },
+		{ "out": "weapons/awm-fire2.mp3", "pack": "sniperalt", "start": 0, "end": 1.55, "fadeOut": 0.5, "gain": 0 },
+		{ "out": "weapons/izh43-fire.mp3", "pack": "spas", "start": 0, "end": 2.0, "fadeOut": 0.6, "gain": 0 },
+		{ "out": "weapons/izh43-open.mp3", "pack": "spasload", "start": 2.3, "end": 2.6, "fadeOut": 0.08, "gain": 0 },
+		{ "out": "weapons/izh43-load1.mp3", "pack": "spasload", "start": 0, "end": 0.35, "fadeOut": 0.1, "gain": 0 },
+		{ "out": "weapons/izh43-load2.mp3", "pack": "spasload", "start": 0.78, "end": 1.12, "fadeOut": 0.1, "gain": 0 },
+		{ "out": "weapons/izh43-close.mp3", "pack": "spasload", "start": 2.62, "end": 3.0, "fadeOut": 0.15, "gain": 0 },
+		{ "out": "weapons/dryfire.mp3", "pack": "dryfire", "start": 0.37, "end": 0.62, "fadeOut": 0.12, "gain": 0 },
+		{ "out": "impacts/", "pack": "impacts", "glob": "Audio/impactGeneric_light_" },
+		{ "out": "impacts/", "pack": "impacts", "glob": "Audio/impactPunch_medium_" }
 	]
 }

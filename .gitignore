@@ -1,7 +1,8 @@
 node_modules/
 dist/
 .wrangler/
-# Raw downloads; the converted models in public/game/models are what ships.
+# Raw downloads; the converted files in public/game/models and public/game/sounds are what ships.
 graphics/
+/sounds/
 # Symlinks to local reference material.
 inbox/

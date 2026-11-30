@@ -1,0 +1,146 @@
+[
+	{
+		"out": "weapons/1911-fire.mp3",
+		"source": "https://freesound.org/s/395789/ (0-1.2 s)",
+		"author": "nioczkus",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/akm-fire.mp3",
+		"source": "https://freesound.org/s/855842/ (0-1.2 s)",
+		"author": "serøutōnin//deprivəd",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/mp40-fire.mp3",
+		"source": "https://freesound.org/s/249779/ (0.04-0.7 s)",
+		"author": "tehlordoswag420",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/famas-fire.mp3",
+		"source": "https://freesound.org/s/855841/ (0-0.9 s)",
+		"author": "serøutōnin//deprivəd",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/sks-fire.mp3",
+		"source": "https://freesound.org/s/686074/ (0.02-0.86 s)",
+		"author": "1234Thekrebwgus",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/awm-bolt.mp3",
+		"source": "https://freesound.org/s/686074/ (0.87-1.6 s)",
+		"author": "1234Thekrebwgus",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/awm-fire1.mp3",
+		"source": "https://freesound.org/s/816114/ (0-1.55 s)",
+		"author": "qubodup",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/awm-fire2.mp3",
+		"source": "https://freesound.org/s/816113/ (0-1.55 s)",
+		"author": "qubodup",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/izh43-fire.mp3",
+		"source": "https://freesound.org/s/882375/ (0-2 s)",
+		"author": "serøutōnin//deprivəd",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/izh43-open.mp3",
+		"source": "https://freesound.org/s/882671/ (2.3-2.6 s)",
+		"author": "serøutōnin//deprivəd",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/izh43-load1.mp3",
+		"source": "https://freesound.org/s/882671/ (0-0.35 s)",
+		"author": "serøutōnin//deprivəd",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/izh43-load2.mp3",
+		"source": "https://freesound.org/s/882671/ (0.78-1.12 s)",
+		"author": "serøutōnin//deprivəd",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/izh43-close.mp3",
+		"source": "https://freesound.org/s/882671/ (2.62-3 s)",
+		"author": "serøutōnin//deprivəd",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "weapons/dryfire.mp3",
+		"source": "https://freesound.org/s/740316/ (0.37-0.62 s)",
+		"author": "FOSSarts",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "impacts/impactGeneric_light_000.mp3",
+		"source": "Audio/impactGeneric_light_000.ogg",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "impacts/impactGeneric_light_001.mp3",
+		"source": "Audio/impactGeneric_light_001.ogg",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "impacts/impactGeneric_light_002.mp3",
+		"source": "Audio/impactGeneric_light_002.ogg",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "impacts/impactGeneric_light_003.mp3",
+		"source": "Audio/impactGeneric_light_003.ogg",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "impacts/impactGeneric_light_004.mp3",
+		"source": "Audio/impactGeneric_light_004.ogg",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "impacts/impactPunch_medium_000.mp3",
+		"source": "Audio/impactPunch_medium_000.ogg",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "impacts/impactPunch_medium_001.mp3",
+		"source": "Audio/impactPunch_medium_001.ogg",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "impacts/impactPunch_medium_002.mp3",
+		"source": "Audio/impactPunch_medium_002.ogg",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "impacts/impactPunch_medium_003.mp3",
+		"source": "Audio/impactPunch_medium_003.ogg",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "impacts/impactPunch_medium_004.mp3",
+		"source": "Audio/impactPunch_medium_004.ogg",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	}
+]
