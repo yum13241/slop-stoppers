@@ -11,8 +11,11 @@ export const WEAPON_TOP = 32;
 export const WEAPON_BOTTOM = 128;
 /** Twice Doom's 6, so a switch (96 units down, then up) takes about half a second. Units per tic. */
 export const DEFAULT_SWITCH_SPEED = 12;
-/** Doom's MISSILERANGE: how far a bullet goes before it simply stops existing. Map units (32 per meter). */
-export const MISSILE_RANGE = 32 * 64;
+/**
+ * How far a player's bullet goes before it simply stops existing: GZDoom's PLAYERMISSILERANGE,
+ * A_FireBullets' default (vanilla Doom's MISSILERANGE was 2048). Map units (32 per meter).
+ */
+export const MISSILE_RANGE = 8192;
 const UNITS_PER_METER = 32;
 
 // Same values as GZDoom so pasted code keeps working.
@@ -864,7 +867,7 @@ action("A_FireBullets", (user, [spreadH, spreadV, count, damage, _puff, flags, r
 			bullets.push({ yaw: (user.random.signed() * h) / 255, pitch: (user.random.signed() * v) / 255, damage: roll() });
 	}
 
-	// GZDoom's 7th argument, else the weapon's Weapon.Range, else Doom's MISSILERANGE.
+	// GZDoom's 7th argument, else the weapon's Weapon.Range, else GZDoom's PLAYERMISSILERANGE.
 	const units = num(range, num(weapon.info.properties.get("weapon.range")?.[0], MISSILE_RANGE));
 	user.events.push({ type: "hitscan", weapon: weapon.info.name, bullets, alt: user.isFiringAlt, range: units / UNITS_PER_METER });
 	if (!(flagBits & 16))

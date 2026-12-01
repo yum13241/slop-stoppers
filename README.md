@@ -91,8 +91,8 @@ It reads like GZDoom's DECORATE, with these differences:
 - `A_StartSound(sound, channel, flags, volume, attenuation, pitch)` and the older `A_PlaySound`
   work like GZDoom's: a sound on a busy channel cuts off the one playing there, except on
   `CHAN_AUTO` or with `CHANF_OVERLAP`; `CHANF_NOSTOP` skips it instead. Looping isn't supported yet.
-- Bullets stop at Doom's `MISSILERANGE`, 2048 units (64 m). `Weapon.Range` changes it per weapon;
-  `A_FireBullets`' 7th argument changes it per shot, like GZDoom.
+- Bullets stop at GZDoom's `PLAYERMISSILERANGE`, 8192 units (256 m; vanilla Doom's was 2048).
+  `Weapon.Range` changes it per weapon; `A_FireBullets`' 7th argument changes it per shot, like GZDoom.
 - New: `Weapon.Falloff near, far, fraction` (meters): full damage up to `near`, blending to
   `fraction` × damage at `far`. A fraction over 1 is reverse falloff (the AWM's damage climbs).
 - Right-click runs `AltFire`; on weapons without one it runs `Zoom` (with `WRF_ALLOWZOOM`).

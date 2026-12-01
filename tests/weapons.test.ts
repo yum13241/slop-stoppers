@@ -407,11 +407,11 @@ describe("damage over distance", () =>
 
 describe("hitscan range", () =>
 {
-	it("stops bullets at Doom's MISSILERANGE (2048 units, 64 m) unless told otherwise", () =>
+	it("stops bullets at GZDoom's PLAYERMISSILERANGE (8192 units, 256 m) unless told otherwise", () =>
 	{
 		const user = armed("SS_AWM");
 		const shot = hitscans(run(user, firing, 2))[0]!;
-		expect(shot.range).toBe(64);
+		expect(shot.range).toBe(256);
 	});
 });
 

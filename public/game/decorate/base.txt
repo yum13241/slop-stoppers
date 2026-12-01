@@ -8,9 +8,9 @@ Weapon SS_Weapon
 	// Weapon.Falloff near, far, fraction (meters): full damage up to near, blending to fraction x
 	// damage at far and beyond. Under 1 is falloff; over 1 is reverse falloff (damage climbs).
 	Weapon.Falloff 1000, 1000, 1
-	// How far bullets go, in map units (32 per meter). Doom's MISSILERANGE: 2048 units, about 64 m.
-	// A_FireBullets' 7th argument overrides it per shot, like GZDoom.
-	Weapon.Range 2048
+	// How far bullets go, in map units (32 per meter). GZDoom's PLAYERMISSILERANGE: 8192 units,
+	// 256 m, more than any of our maps' sightlines. A_FireBullets' 7th argument overrides it per shot.
+	Weapon.Range 8192
 	// Which weapon you switch to when you run dry (with auto-switch on): lowest first, like
 	// GZDoom. Ours follow Doom's order by role: the double-barrel like the Super Shotgun (400), the
 	// automatics like the chaingun (700-900), the pistol at 1900, and the sniper last, like the
