@@ -43,8 +43,9 @@ const MAX_CLOCK_ADJUST = 0.04;
 /** How many inputs to keep waiting at the server at the emptiest moment, on average. */
 const QUEUE_LOW_TARGET = 1.5;
 const KILLFEED_SECONDS = 6;
-/** Wheel events closer together than this are one notch reported more than once. */
-const WHEEL_SAME_NOTCH_MS = 25;
+/** Wheel scrolling: events less than this apart are one burst, and this much of it is a notch. */
+const WHEEL_QUIET_MS = 200;
+const WHEEL_NOTCH = 120;
 /** Doom's death view: the eye sinks a unit a tic until it's 6 units off the floor. */
 const DEAD_VIEW_HEIGHT = 6 / UNITS_PER_METER;
 /** Doom's P_DeathThink: a dead player's view turns toward the killer 5 degrees a tic. */
@@ -442,20 +443,27 @@ export async function startGame(): Promise<void>
 		pressed.fire = pressed.alt = pressed.zoom = pressed.reload = false;
 		keys.clear();
 	});
-	// One weapon per notch. On X11 one notch can arrive as several events within a few
-	// milliseconds (like Minecraft's "discrete scrolling" trouble), and their sizes don't say which
-	// are copies, so events that close together count once. Separate notches are further apart.
-	let lastWheel = -Infinity;
-	let lastWheelDirection = 0;
+	// One weapon per notch. Wheels with high-resolution scrolling (Logitech's, on Linux) send a notch
+	// as about 120 units in pieces of 15 over 50-150 ms, so counting events skips weapons. Instead the
+	// scrolling in a burst (events less than WHEEL_QUIET_MS apart) is added up: the first piece
+	// switches right away, and each further switch needs most of another notch past the last one
+	// (a notch can come to anything from about 75 to 165 units). Turning the wheel the other way
+	// starts a new burst.
+	let wheel = { direction: 0, total: 0, switched: 0, last: -Infinity };
 	addEventListener("wheel", (e) =>
 	{
 		const direction = Math.sign(e.deltaY);
 		if (direction === 0)
 			return;
-		const sameNotch = e.timeStamp - lastWheel < WHEEL_SAME_NOTCH_MS && direction === lastWheelDirection;
-		lastWheel = e.timeStamp;
-		lastWheelDirection = direction;
-		if (!sameNotch)
+		const gap = e.timeStamp - wheel.last;
+		wheel.last = e.timeStamp;
+		if (gap >= WHEEL_QUIET_MS || direction !== wheel.direction)
+			wheel = { direction, total: 0, switched: 0, last: e.timeStamp };
+		wheel.total += Math.abs(e.deltaY) * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1);
+		const due = Math.max(1, Math.floor(wheel.total / WHEEL_NOTCH + 0.4));
+		if (params.has("perf"))
+			console.log(`wheel: ${gap.toFixed(1)} ms after the last, deltaY ${e.deltaY} (mode ${e.deltaMode}), burst total ${wheel.total}, switches ${due - wheel.switched}`);
+		for (; wheel.switched < due; wheel.switched++)
 			cycleWeapon(direction);
 	});
 	// Mouse movement is gathered here and turns the view once per frame (look()).
