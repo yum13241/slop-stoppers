@@ -58,3 +58,14 @@ html, body
 	opacity: 0;
 	pointer-events: none;
 }
+
+#perf
+{
+	position: fixed;
+	left: 12px;
+	bottom: 12px;
+	pointer-events: none;
+	image-rendering: pixelated;
+	width: 480px;
+	height: 180px;
+}

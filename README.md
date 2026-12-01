@@ -22,6 +22,13 @@ npm run dev      # http://localhost:5173
   150 ms round trip.
 - `/?gallery` shows every converted model side by side, for checking new assets.
 - `?scale=0.5` renders at half resolution, for weak GPUs.
+- `?aa=1` turns antialiasing on. It's off by default: at 1080p it made Firefox stutter on a UHD 630.
+- `?rawmouse=0` asks the browser for ordinary (OS-adjusted) mouse movement instead of raw input.
+- `?perf` graphs the last 4 seconds of frames: gray is each frame's time, yellow the game's own work
+  in it, red a frame over 25 ms, and along the top, how far the mouse moved in each frame (blue) and how
+  many mouse events brought that (white, two pixels per event). Green is the GPU's time per frame,
+  where the browser exposes WebGL's GPU timer (Chromium-based ones do). It also names the GPU
+  WebGL is really using and counts the triangles drawn.
 - `?volume=0.2` sets the master volume (default 0.5).
 - `?blood=purple` (or B in the range) turns blood purple, for events where red is too much.
 - `?map=dm1` (dev server, offline only) plays a `.map` file from `tests/fixtures/quake/` instead of

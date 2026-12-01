@@ -19,6 +19,7 @@ import { SoundPlayer } from "./audio";
 import { GameDefs, loadGameDefs } from "./defs-loader";
 import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
 import { ModelLibrary } from "./models";
+import { PerfGraph } from "./perf";
 import { Connection, LoopbackConnection, SocketConnection } from "./net";
 import { RemotePlayers } from "./remotes";
 import { Viewmodel } from "./viewmodel";
@@ -42,6 +43,8 @@ const MAX_CLOCK_ADJUST = 0.04;
 /** How many inputs to keep waiting at the server at the emptiest moment, on average. */
 const QUEUE_LOW_TARGET = 1.5;
 const KILLFEED_SECONDS = 6;
+/** Wheel events closer together than this are one notch reported more than once. */
+const WHEEL_SAME_NOTCH_MS = 25;
 /** Doom's death view: the eye sinks a unit a tic until it's 6 units off the floor. */
 const DEAD_VIEW_HEIGHT = 6 / UNITS_PER_METER;
 /** Doom's P_DeathThink: a dead player's view turns toward the killer 5 degrees a tic. */
@@ -60,7 +63,9 @@ export async function startGame(): Promise<void>
 
 	const params = new URLSearchParams(location.search);
 	const renderScale = Number(params.get("scale") ?? 1);
-	const renderer = new THREE.WebGLRenderer({ canvas, antialias: renderScale >= 1, powerPreference: "high-performance" });
+	// Antialiasing is opt-in: at 1080p it was the difference between smooth and stuttering on a UHD 630
+	// in Firefox, and the target machines are weaker than that.
+	const renderer = new THREE.WebGLRenderer({ canvas, antialias: params.get("aa") === "1", powerPreference: "high-performance" });
 	renderer.setPixelRatio(Math.min(devicePixelRatio, 1) * renderScale);
 	renderer.autoClear = false;
 	renderer.info.autoReset = false;
@@ -384,13 +389,35 @@ export async function startGame(): Promise<void>
 		if (e.code === "Tab")
 			showScores = false;
 	});
+	/**
+	 * Raw mouse input where the browser has it (unadjustedMovement): no OS acceleration, and none
+	 * of the occasional bogus jumps some browsers' pointer lock otherwise reports.
+	 */
+	function lockPointer(): void
+	{
+		if (params.get("rawmouse") === "0")
+		{
+			canvas.requestPointerLock();
+			return;
+		}
+		try
+		{
+			const pending = canvas.requestPointerLock({ unadjustedMovement: true }) as Promise<void> | undefined;
+			pending?.catch(() => canvas.requestPointerLock());
+		}
+		catch
+		{
+			canvas.requestPointerLock();
+		}
+	}
+
 	addEventListener("mousedown", (e) =>
 	{
 		// A click that grabs the mouse is only that; it shouldn't also fire.
 		if (document.pointerLockElement !== canvas)
 		{
 			if (e.target === canvas)
-				canvas.requestPointerLock?.();
+				lockPointer();
 			return;
 		}
 		if (e.button === 0)
@@ -415,16 +442,46 @@ export async function startGame(): Promise<void>
 		pressed.fire = pressed.alt = pressed.zoom = pressed.reload = false;
 		keys.clear();
 	});
-	addEventListener("wheel", (e) => cycleWeapon(e.deltaY > 0 ? 1 : -1));
+	// One weapon per notch. On X11 one notch can arrive as several events within a few
+	// milliseconds (like Minecraft's "discrete scrolling" trouble), and their sizes don't say which
+	// are copies, so events that close together count once. Separate notches are further apart.
+	let lastWheel = -Infinity;
+	let lastWheelDirection = 0;
+	addEventListener("wheel", (e) =>
+	{
+		const direction = Math.sign(e.deltaY);
+		if (direction === 0)
+			return;
+		const sameNotch = e.timeStamp - lastWheel < WHEEL_SAME_NOTCH_MS && direction === lastWheelDirection;
+		lastWheel = e.timeStamp;
+		lastWheelDirection = direction;
+		if (!sameNotch)
+			cycleWeapon(direction);
+	});
+	// Mouse movement is gathered here and turns the view once per frame (look()).
+	const mouse = { x: 0, y: 0, events: 0 };
 	addEventListener("mousemove", (e) =>
 	{
 		// The dead don't look around; the view turns toward the killer instead.
 		if (document.pointerLockElement !== canvas || (me && !me.alive))
 			return;
-		const sensitivity = 0.0022 / (me?.weapon.zoomFactor ?? 1);
-		player.yaw -= e.movementX * sensitivity;
-		player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sensitivity, -1.5, 1.5);
+		mouse.x += e.movementX;
+		mouse.y += e.movementY;
+		mouse.events++;
 	});
+
+	function look(): void
+	{
+		const { x, y } = mouse;
+		mouseThisFrame = Math.hypot(x, y);
+		mouseEventsThisFrame = mouse.events;
+		mouse.x = mouse.y = mouse.events = 0;
+		if (x === 0 && y === 0)
+			return;
+		const sensitivity = 0.0022 / (me?.weapon.zoomFactor ?? 1);
+		player.yaw -= x * sensitivity;
+		player.pitch = THREE.MathUtils.clamp(player.pitch - y * sensitivity, -1.5, 1.5);
+	}
 
 	function selectWeapon(className: string): void
 	{
@@ -508,6 +565,9 @@ export async function startGame(): Promise<void>
 	const bobState = { phase: 0, amount: 0 };
 	let accumulator = 0;
 	let last = performance.now();
+	const perf = params.has("perf") ? new PerfGraph(gpuName(renderer), renderer.getContext()) : null;
+	let mouseThisFrame = 0;
+	let mouseEventsThisFrame = 0;
 	let frames = 0, fpsTime = 0, fps = 0;
 	let pingTimer = 0;
 	/** Eye height while dead (meters above the feet), sinking; null while alive. */
@@ -606,10 +666,14 @@ export async function startGame(): Promise<void>
 		}
 	}
 
-	renderer.setAnimationLoop(() =>
+	// time is the frame's own timestamp (requestAnimationFrame's), not when this happens to run:
+	// that varies by a millisecond or two, which would make the interpolated view judder.
+	renderer.setAnimationLoop((time) =>
 	{
-		const now = performance.now();
-		const dt = Math.min((now - last) / 1000, 0.25);
+		const workStart = performance.now();
+		const now = time;
+		const interval = Math.max(0, now - last);
+		const dt = Math.min(interval / 1000, 0.25);
 		last = now;
 		frames++;
 		fpsTime += dt;
@@ -626,6 +690,7 @@ export async function startGame(): Promise<void>
 			connection.send({ t: "ping", time: now });
 		}
 
+		look();
 		accumulator += dt * clockRate;
 		while (accumulator >= TIC)
 		{
@@ -650,9 +715,12 @@ export async function startGame(): Promise<void>
 
 		remotes.update(renderTick(), dt, new THREE.Color(effects.bloodHex));
 		effects.update(dt);
-		hurtOverlay.style.opacity = String(Math.max(0, Number(hurtOverlay.style.opacity || 0) - dt * 1.5));
+		const hurt = Number(hurtOverlay.style.opacity || 0);
+		if (hurt > 0)
+			hurtOverlay.style.opacity = String(Math.max(0, hurt - dt * 1.5));
 
 		renderer.info.reset();
+		perf?.timer?.begin();
 		renderer.clear();
 		renderer.render(scene, camera);
 		if (me?.alive)
@@ -665,11 +733,16 @@ export async function startGame(): Promise<void>
 			renderer.clearDepth();
 			renderer.render(viewmodel.scene, viewmodel.camera);
 		}
+		perf?.timer?.end();
 
 		const nowSeconds = now / 1000;
 		while (killfeed.length > 0 && (killfeed[0]!.until < nowSeconds || killfeed.length > 5))
 			killfeed.shift();
-		hud.textContent = hudText(me, nowSeconds);
+		const text = hudText(me, nowSeconds);
+		if (hud.textContent !== text)
+			hud.textContent = text;
+		perf?.record(interval, performance.now() - workStart, mouseThisFrame, mouseEventsThisFrame, renderer.info.render.triangles);
+		mouseThisFrame = mouseEventsThisFrame = 0;
 	});
 
 	function hudText(sim: PlayerSim | null, now: number): string
@@ -716,6 +789,14 @@ function tagOf(classes: ReadonlyMap<string, ClassInfo>, className: string | null
 		return "-";
 	const info = classes.get(className.toLowerCase());
 	return info ? String(info.properties.get("tag")?.[0] ?? info.name) : className;
+}
+
+/** The GPU (or software renderer) WebGL is really using, when the browser says. */
+function gpuName(renderer: THREE.WebGLRenderer): string
+{
+	const gl = renderer.getContext();
+	const info = gl.getExtension("WEBGL_debug_renderer_info");
+	return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
 }
 
 /**
