@@ -47,8 +47,11 @@ Model SS_1911
 	CenterOffset 0 -0.15 -0.36
 
 	Frame 1911 A 0 ""
-	// "Slide" is the blowback on its own; the pack's "Fire" clip pulls the trigger for 4 tics first.
-	Frame 1911Fire AB 0 "Slide"
+	// "Slide" is the blowback on its own, but slow (0.2 s back, 0.1 s home). These run it at the
+	// speed of the fire frames instead: back to keyframe 6 over 1911Fire A, home (keyframe 9) over B.
+	FrameIndex 1911Fire A 0 "Slide" 6 Blend
+	FrameIndex 1911Fire B 0 "Slide" 9 Blend
+	Frame 1911Fire C 0 ""
 }
 
 Model SS_AWM

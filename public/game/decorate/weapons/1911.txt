@@ -23,8 +23,10 @@ Weapon SS_1911 : SS_Weapon
 			Loop
 
 		Fire:
-			1911Fire A 3 { A_FireBullets(3, 1.5, 1, 16); A_StartSound("weapons/1911/fire", CHAN_WEAPON, CHANF_OVERLAP); }
-			1911Fire B 6
+			// The slide: back in 2 tics, home in 5 (see modeldef.txt). Still 9 tics a shot.
+			1911Fire A 2 { A_FireBullets(3, 1.5, 1, 16); A_StartSound("weapons/1911/fire", CHAN_WEAPON, CHANF_OVERLAP); }
+			1911Fire B 5
+			1911Fire C 2
 			1911 A 1 A_ReFire
 			Goto Ready
 

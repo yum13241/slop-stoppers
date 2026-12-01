@@ -224,6 +224,8 @@ Model SS_AWM                            // class name; several blocks per class 
 	Frame AWM A 0 ""                    // "" = rest pose
 	Frame AWMFire AB 0 "FireWOBullet" 0 Speed 1.1
 	Frame AWMScope A -1                 // -1 = no model
+	FrameIndex AWMFire C 0 "FireWOBullet" 6   // hold keyframe 6 of the clip: a pose, no blending
+	FrameIndex AWMFire D 0 "FireWOBullet" 9 Blend   // get to keyframe 9 over this frame's tics
 	Muzzle -0.013 0.052 -0.275          // one per barrel, model meters (optional)
 	MuzzleFlash "models/sprites/muzzle-flash.png" 0.035
 }
@@ -235,5 +237,9 @@ each muzzle that fires; every gun's muzzle flash also lights it up from above, a
 fired.
 
 A clip keeps playing across consecutive frames that name it; otherwise it starts at the given
-tic (default 0). The model files' own clips only move parts (bolt handle, slide, shells); whole-gun
+tic (default 0). `FrameIndex` with a clip name instead holds one of the clip's keyframes for the
+whole frame, like GZDoom's model frames. With `Blend` it instead moves there through the clip over
+the frame's own tics, starting from where the clip was, so DECORATE durations set the speed of each
+part of a clip (the 1911's slide goes back in 2 tics and home in 5).
+GZDoom's own `FrameIndex sprite frame model index`, with no clip, shows the rest pose. The model files' own clips only move parts (bolt handle, slide, shells); whole-gun
 motion is DECORATE's job via `A_WeaponOffset`/`A_WeaponRotate`.

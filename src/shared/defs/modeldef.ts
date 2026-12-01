@@ -1,7 +1,8 @@
 // MODELDEF-like mapping from DECORATE sprite+frame to a glTF model and animation clip.
 // Like GZDoom, a class may have several Model blocks (say, one for the first-person view and
 // one for the pickup), each with its own placement. Our additions: Material colors, clip-based
-// Frame lines, Frame <sprite> <frames> -1 to hide the model and fall back to sprites, and
+// Frame lines, FrameIndex lines that hold one keyframe of a clip (a pose, no blending),
+// Frame <sprite> <frames> -1 to hide the model and fall back to sprites, and
 // Muzzle/MuzzleFlash for where shots come out and what they look like there.
 import { DefsError, isDigitName, TokenStream, tokenize } from "./lexer";
 
@@ -13,6 +14,13 @@ export interface FrameBinding
 	clip: string;
 	/** Where the clip starts when the frame begins and the clip isn't already playing. */
 	startTic: number;
+	/** FrameIndex: hold this keyframe of the clip for the whole frame instead of playing it. */
+	pose: number | null;
+	/**
+	 * FrameIndex ... Blend: get to the pose over the frame's tics, through the clip, from wherever
+	 * the clip was (its start if it wasn't showing).
+	 */
+	blend: boolean;
 	speed: number;
 	line: number;
 }
@@ -240,13 +248,25 @@ function parseFrame(stream: TokenStream, def: ModelDef, byIndex: boolean): void
 	let clip = "";
 	let startTic = 0;
 	let speed = 1;
+	let pose: number | null = null;
+	let blend = false;
 
 	if (modelIndex !== -1)
 	{
 		if (byIndex)
 		{
-			// GZDoom keyframe numbers don't exist in glTF; the frame shows the bind pose.
-			number(stream, "a frame index");
+			// FrameIndex <sprite> <frames> <model> "clip" <keyframe>: that keyframe of the clip, held.
+			// GZDoom's form without a clip has no glTF meaning; the frame shows the bind pose.
+			if (stream.peek().kind === "string")
+			{
+				clip = stream.next().text;
+				pose = number(stream, "a keyframe number");
+				if (pose < 0 || !Number.isInteger(pose))
+					stream.fail(`a keyframe number is a whole number from 0, not ${pose}`, spriteToken);
+				blend = stream.onSameLine() && stream.acceptWord("blend");
+			}
+			else
+				number(stream, "a frame index");
 		}
 		else
 		{
@@ -263,7 +283,7 @@ function parseFrame(stream: TokenStream, def: ModelDef, byIndex: boolean): void
 		const key = frameKey(spriteToken.text, frame);
 		if (def.frames.has(key))
 			throw new DefsError(`${spriteToken.text} ${frame} is already mapped in this Model block`, def.file, line);
-		def.frames.set(key, { modelIndex, clip, startTic, speed, line });
+		def.frames.set(key, { modelIndex, clip, startTic, speed, pose, blend, line });
 	}
 }
 

@@ -22,6 +22,9 @@ Model AWM
 	Frame AWM A 0 ""
 	Frame AWMBolt BCD 0 "FireWOBullet" 5 Speed 1.1
 	Frame AWMScope A -1
+	FrameIndex AWMFire A 0 "FireWOBullet" 6
+	FrameIndex AWMFire B 0 3
+	FrameIndex AWMFire C 0 "FireWOBullet" 9 Blend
 }
 `, "m.txt");
 
@@ -36,6 +39,12 @@ Model AWM
 		expect(bolt?.binding).toMatchObject({ modelIndex: 0, clip: "FireWOBullet", startTic: 5, speed: 1.1 });
 		expect(findBinding(file.models, "AWM", "AWMScope", "A")?.binding.modelIndex).toBe(-1);
 		expect(findBinding(file.models, "AWM", "AWM", "B")).toBeNull();
+		expect(bolt?.binding.pose).toBeNull();
+		// A FrameIndex with a clip holds one keyframe; GZDoom's form without one is the rest pose.
+		expect(findBinding(file.models, "AWM", "AWMFire", "A")?.binding).toMatchObject({ clip: "FireWOBullet", pose: 6 });
+		expect(findBinding(file.models, "AWM", "AWMFire", "B")?.binding).toMatchObject({ clip: "", pose: null });
+		expect(findBinding(file.models, "AWM", "AWMFire", "A")?.binding.blend).toBe(false);
+		expect(findBinding(file.models, "AWM", "AWMFire", "C")?.binding).toMatchObject({ pose: 9, blend: true });
 	});
 
 	it("rejects a Frame that names a model index with no Model line", () =>

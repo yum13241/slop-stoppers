@@ -34,6 +34,10 @@ interface PlayingClip
 	startedOn: number;
 	startTic: number;
 	speed: number;
+	/** A FrameIndex pose: the clip stays at this time (seconds). */
+	heldAt: number | null;
+	/** A FrameIndex Blend: the clip moves from one time to heldAt over a frame's tics. */
+	blend: { from: number; startedOn: number; tics: number } | null;
 }
 
 interface Slot
@@ -141,7 +145,7 @@ export class Viewmodel
 				continue;
 			const slot = this.slotFor(found.def, found.binding.modelIndex);
 			if (slot)
-				this.applyClip(slot, found.binding, user.tics);
+				this.applyClip(slot, found.binding, user.tics, typeof state.tics === "number" && state.tics > 0 ? state.tics : 1);
 		}
 	}
 
@@ -192,7 +196,14 @@ export class Viewmodel
 		if (playing)
 		{
 			const clipTics = playing.startTic + (user.tics - playing.startedOn + alpha) * playing.speed;
-			playing.action.time = Math.min(clipTics / TICRATE, playing.action.getClip().duration - 1e-4);
+			const blend = playing.blend;
+			if (blend && playing.heldAt !== null)
+			{
+				const f = Math.min(1, Math.max(0, (user.tics - blend.startedOn + alpha) / blend.tics));
+				playing.action.time = blend.from + (playing.heldAt - blend.from) * f;
+			}
+			else
+				playing.action.time = playing.heldAt ?? Math.min(clipTics / TICRATE, playing.action.getClip().duration - 1e-4);
 			this.shown!.instance.mixer!.update(0);
 		}
 
@@ -337,7 +348,7 @@ export class Viewmodel
 		return null;
 	}
 
-	private applyClip(slot: Slot, binding: FrameBinding, tic: number): void
+	private applyClip(slot: Slot, binding: FrameBinding, tic: number, tics: number): void
 	{
 		const mixer = slot.instance.mixer;
 		if (!mixer)
@@ -355,14 +366,21 @@ export class Viewmodel
 			return;
 		}
 
-		// Same clip as the previous frame: keep going (even if it already finished and is holding its last pose).
-		if (slot.clip === binding.clip)
-			return;
-
 		const clip = slot.instance.clips.get(binding.clip);
 		if (!clip)
 		{
 			console.warn(`modeldef.txt:${binding.line}: model has no clip "${binding.clip}" (has: ${[...slot.instance.clips.keys()].join(", ")})`);
+			return;
+		}
+		const heldAt = binding.pose === null ? null : keyframeTime(clip, binding.pose, binding.line);
+
+		// Same clip as the previous frame: keep going (even if it already finished and is holding its
+		// last pose), or for a FrameIndex, go to its keyframe (Blend: from where the clip is now).
+		if (slot.clip === binding.clip && slot.playing && (heldAt !== null || slot.playing.heldAt === null))
+		{
+			// From the previous pose itself: a slow frame may not have drawn it reaching there yet.
+			slot.playing.blend = binding.blend ? { from: slot.playing.heldAt ?? slot.playing.action.time, startedOn: tic, tics } : null;
+			slot.playing.heldAt = heldAt;
 			return;
 		}
 
@@ -376,6 +394,18 @@ export class Viewmodel
 		action.timeScale = 0;
 		action.play();
 		slot.clip = binding.clip;
-		slot.playing = { action, startedOn: tic, startTic: binding.startTic, speed: binding.speed };
+		slot.playing = { action, startedOn: tic, startTic: binding.startTic, speed: binding.speed, heldAt, blend: binding.blend ? { from: 0, startedOn: tic, tics } : null };
 	}
+}
+
+/** When a clip's keyframe number index happens, from its track with the most keyframes. */
+function keyframeTime(clip: THREE.AnimationClip, index: number, line: number): number
+{
+	let times: ArrayLike<number> = [0];
+	for (const track of clip.tracks)
+		if (track.times.length > times.length)
+			times = track.times;
+	if (index >= times.length)
+		console.warn(`modeldef.txt:${line}: clip "${clip.name}" has keyframes 0 to ${times.length - 1}, not ${index}`);
+	return times[Math.min(index, times.length - 1)]!;
 }
