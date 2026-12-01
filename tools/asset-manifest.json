@@ -1,12 +1,24 @@
 {
-	"comment": "Which files from graphics/*.zip and sounds/ end up in public/game. Lengths are in meters along the barrel; rotate is degrees XYZ applied before normalizing so the muzzle points -Z. Sound times are seconds into the source file.",
+	"comment": "Which files from graphics/*.zip and sounds/ end up in public/game. Textures are square, size pixels a side (at TrenchBroom's default scale a pixel is a map unit). Lengths are in meters along the barrel; rotate is degrees XYZ applied before normalizing so the muzzle points -Z. Sound times are seconds into the source file.",
 	"packs": {
 		"fpsguns": { "zip": "graphics/Animated FPS Guns - Jun 2018-20261129T195912Z-1-001.zip", "root": "Animated FPS Guns - Jun 2018", "author": "Quaternius", "license": "CC0-1.0", "stripRootMotion": true },
 		"ugp": { "zip": "graphics/Ultimate Gun Pack - July 2019-20261129T195922Z-1-001.zip", "root": "Ultimate Gun Pack - July 2019", "author": "Quaternius", "license": "CC0-1.0", "linearColors": true },
 		"blaster": { "zip": "graphics/kenney_blaster-kit_2.1.zip", "root": "", "author": "Kenney", "license": "CC0-1.0" },
 		"blocky": { "zip": "graphics/kenney_blocky-characters_20.zip", "root": "", "author": "Kenney", "license": "CC0-1.0" },
-		"smoke": { "zip": "graphics/kenney_smoke-particles.zip", "root": "", "author": "Kenney", "license": "CC0-1.0" }
+		"smoke": { "zip": "graphics/kenney_smoke-particles.zip", "root": "", "author": "Kenney", "license": "CC0-1.0" },
+		"prototype": { "zip": "graphics/kenney_prototype-textures.zip", "root": "", "author": "Kenney", "license": "CC0-1.0" }
 	},
+	"textures": [
+		{ "out": "prototype/", "pack": "prototype", "glob": "PNG/", "size": 128 },
+		{ "out": "special/clip.png", "pack": "prototype", "file": "PNG/Orange/texture_08.png", "size": 128 },
+		{ "out": "special/trigger.png", "pack": "prototype", "file": "PNG/Purple/texture_08.png", "size": 128 },
+		{ "out": "special/skip.png", "pack": "prototype", "file": "PNG/Red/texture_08.png", "size": 128 },
+		{ "out": "special/hint.png", "pack": "prototype", "file": "PNG/Green/texture_08.png", "size": 128 },
+		{ "out": "special/sky.png", "pack": "prototype", "file": "PNG/Light/texture_06.png", "size": 128 },
+		{ "out": "range/floor.png", "pack": "prototype", "file": "PNG/Green/texture_02.png", "size": 128 },
+		{ "out": "range/light.png", "pack": "prototype", "file": "PNG/Light/texture_01.png", "size": 128 },
+		{ "out": "range/dark.png", "pack": "prototype", "file": "PNG/Dark/texture_01.png", "size": 128 }
+	],
 	"fbx": [
 		{ "out": "weapons/1911.glb", "pack": "fpsguns", "file": "FBX/Pistol.fbx", "length": 0.22, "rotate": [0, 90, 0] },
 		{ "out": "weapons/awm.glb", "pack": "fpsguns", "file": "FBX/SniperRifle.fbx", "length": 1.15, "rotate": [0, 0, 0] },

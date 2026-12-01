@@ -1,5 +1,6 @@
-// Turns the CC0 packs in graphics/ into the .glb files the game loads.
+// Turns the CC0 packs in graphics/ into the .glb files and map textures the game loads.
 // Reads straight out of the zips so graphics/ stays exactly as downloaded.
+// `node tools/convert-assets.mjs textures` does only the map textures.
 import "./node-three-shims.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
@@ -10,6 +11,8 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 
 const projectRoot = join(dirname(new URL(import.meta.url).pathname), "..");
 const outRoot = join(projectRoot, "public/game/models");
+const textureRoot = join(projectRoot, "public/game/textures");
+const onlyTextures = process.argv[2] === "textures";
 const manifest = JSON.parse(readFileSync(join(projectRoot, "tools/asset-manifest.json"), "utf8"));
 
 function zipEntryPath(pack, file)
@@ -29,9 +32,9 @@ function listZip(pack, prefix)
 	return entries.filter((e) => e.startsWith(full) && !e.endsWith("/")).map((e) => e.slice(full.length));
 }
 
-function writeOut(relative, data)
+function writeOut(relative, data, root = outRoot)
 {
-	const target = join(outRoot, relative);
+	const target = join(root, relative);
 	mkdirSync(dirname(target), { recursive: true });
 	writeFileSync(target, data);
 }
@@ -196,7 +199,7 @@ function countGroups(root)
 
 const credits = [];
 
-for (const entry of manifest.fbx)
+for (const entry of onlyTextures ? [] : manifest.fbx)
 {
 	const pack = manifest.packs[entry.pack];
 	const data = readFromZip(pack, entry.file);
@@ -221,7 +224,7 @@ for (const entry of manifest.fbx)
 
 // The packs ship 512px PNGs. Small effect sprites don't need that much, and smaller textures save
 // memory on low-end GPUs; each entry picks its own size.
-for (const entry of manifest.images ?? [])
+for (const entry of onlyTextures ? [] : manifest.images ?? [])
 {
 	const pack = manifest.packs[entry.pack];
 	const resized = execFileSync("magick", ["png:-", "-resize", `${entry.size}x${entry.size}`, "-strip", "png:-"], { input: readFromZip(pack, entry.file), maxBuffer: 64 << 20 });
@@ -230,7 +233,7 @@ for (const entry of manifest.images ?? [])
 	console.log(`${entry.out}: ${entry.size}px from ${entry.file}`);
 }
 
-for (const entry of manifest.copy)
+for (const entry of onlyTextures ? [] : manifest.copy)
 {
 	const pack = manifest.packs[entry.pack];
 	const files = entry.glob ? listZip(pack, entry.glob).map((f) => [entry.glob + f, entry.out + f]) : [[entry.file, entry.out]];
@@ -242,4 +245,25 @@ for (const entry of manifest.copy)
 	console.log(`${entry.out}: copied ${files.length} file(s)`);
 }
 
-writeOut("CREDITS.json", JSON.stringify(credits, null, "\t") + "\n");
+if (!onlyTextures)
+	writeOut("CREDITS.json", JSON.stringify(credits, null, "\t") + "\n");
+
+// Map materials for TrenchBroom (and the game, once it draws textures). A glob keeps the pack's
+// folders, lowercased: PNG/Dark/texture_01.png becomes prototype/dark/texture_01.png, which maps
+// call "prototype/dark/texture_01".
+const textureCredits = [];
+for (const entry of manifest.textures ?? [])
+{
+	const pack = manifest.packs[entry.pack];
+	const files = entry.glob
+		? listZip(pack, entry.glob).filter((f) => f.endsWith(".png")).map((f) => [entry.glob + f, entry.out + f.toLowerCase()])
+		: [[entry.file, entry.out]];
+	for (const [source, out] of files)
+	{
+		const resized = execFileSync("magick", ["png:-", "-resize", `${entry.size}x${entry.size}`, "-strip", "png:-"], { input: readFromZip(pack, source), maxBuffer: 64 << 20 });
+		writeOut(out, resized, textureRoot);
+		textureCredits.push({ out, source: zipEntryPath(pack, source), author: pack.author, license: pack.license });
+	}
+	console.log(`textures/${entry.out}: ${files.length} file(s) at ${entry.size}px`);
+}
+writeOut("CREDITS.json", JSON.stringify(textureCredits, null, "\t") + "\n", textureRoot);

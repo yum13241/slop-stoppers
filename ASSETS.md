@@ -1,8 +1,9 @@
 # Assets
 
 The code is AGPL-3.0-or-later (see `LICENSE`). Assets are licensed separately, per file.
-Every shipped model and sound is listed with its exact source in `public/game/models/CREDITS.json`
-and `public/game/sounds/CREDITS.json`, which `npm run assets` regenerates.
+Every shipped model, texture and sound is listed with its exact source in
+`public/game/models/CREDITS.json`, `public/game/textures/CREDITS.json` and
+`public/game/sounds/CREDITS.json`, which `npm run assets` regenerates.
 
 | Folder | Source | Author | License |
 |---|---|---|---|
@@ -11,6 +12,7 @@ and `public/game/sounds/CREDITS.json`, which `npm run assets` regenerates.
 | `public/game/models/pickups/` | Blaster Kit 2.1 | Kenney | CC0 1.0 |
 | `public/game/models/players/` | Blocky Characters 2.0 | Kenney | CC0 1.0 |
 | `public/game/models/sprites/muzzle-flash.png` | Smoke Particles (`PNG/Flash/flash00.png`) | Kenney | CC0 1.0 |
+| `public/game/textures/` (all of it) | Prototype Textures 1.0 | Kenney | CC0 1.0 |
 
 The models aren't byte-for-byte copies: `tools/convert-assets.mjs` converts FBX to glTF, rescales
 to meters, points muzzles down -Z, merges material groups, and strips whole-gun root motion from

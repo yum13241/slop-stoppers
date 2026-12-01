@@ -85,8 +85,9 @@ range. `range.map` is the firing range, for a start.
   `info_player_start` is used.
 - Brushes in `worldspawn` and any `func_` entity are solid (doors and lifts don't move yet);
   `func_illusionary` is drawn but not solid; `trigger_` brushes are ignored for now.
-- Materials: see `public/game/textures/README.md`. Tool materials live in `special/` (`clip`,
-  `sky` and so on), liquids in `liquid/`. Until there are textures, each material gets a flat color.
+- Materials: see `public/game/textures/README.md`. Build with `prototype/` (Kenney's Prototype
+  Textures); tool materials live in `special/` (`clip`, `sky` and so on), liquids in `liquid/`.
+  TrenchBroom shows the textures; the game still draws each material as a flat color for now.
 - Keep sightlines short: no wide-open maps with sniper perches.
 
 ## DECORATE dialect

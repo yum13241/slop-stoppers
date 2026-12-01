@@ -1,0 +1,518 @@
+[
+	{
+		"out": "prototype/dark/texture_01.png",
+		"source": "PNG/Dark/texture_01.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_02.png",
+		"source": "PNG/Dark/texture_02.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_03.png",
+		"source": "PNG/Dark/texture_03.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_04.png",
+		"source": "PNG/Dark/texture_04.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_05.png",
+		"source": "PNG/Dark/texture_05.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_06.png",
+		"source": "PNG/Dark/texture_06.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_07.png",
+		"source": "PNG/Dark/texture_07.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_08.png",
+		"source": "PNG/Dark/texture_08.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_09.png",
+		"source": "PNG/Dark/texture_09.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_10.png",
+		"source": "PNG/Dark/texture_10.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_11.png",
+		"source": "PNG/Dark/texture_11.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_12.png",
+		"source": "PNG/Dark/texture_12.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/dark/texture_13.png",
+		"source": "PNG/Dark/texture_13.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_01.png",
+		"source": "PNG/Green/texture_01.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_02.png",
+		"source": "PNG/Green/texture_02.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_03.png",
+		"source": "PNG/Green/texture_03.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_04.png",
+		"source": "PNG/Green/texture_04.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_05.png",
+		"source": "PNG/Green/texture_05.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_06.png",
+		"source": "PNG/Green/texture_06.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_07.png",
+		"source": "PNG/Green/texture_07.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_08.png",
+		"source": "PNG/Green/texture_08.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_09.png",
+		"source": "PNG/Green/texture_09.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_10.png",
+		"source": "PNG/Green/texture_10.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_11.png",
+		"source": "PNG/Green/texture_11.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_12.png",
+		"source": "PNG/Green/texture_12.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/green/texture_13.png",
+		"source": "PNG/Green/texture_13.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_01.png",
+		"source": "PNG/Light/texture_01.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_02.png",
+		"source": "PNG/Light/texture_02.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_03.png",
+		"source": "PNG/Light/texture_03.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_04.png",
+		"source": "PNG/Light/texture_04.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_05.png",
+		"source": "PNG/Light/texture_05.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_06.png",
+		"source": "PNG/Light/texture_06.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_07.png",
+		"source": "PNG/Light/texture_07.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_08.png",
+		"source": "PNG/Light/texture_08.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_09.png",
+		"source": "PNG/Light/texture_09.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_10.png",
+		"source": "PNG/Light/texture_10.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_11.png",
+		"source": "PNG/Light/texture_11.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_12.png",
+		"source": "PNG/Light/texture_12.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/light/texture_13.png",
+		"source": "PNG/Light/texture_13.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_01.png",
+		"source": "PNG/Orange/texture_01.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_02.png",
+		"source": "PNG/Orange/texture_02.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_03.png",
+		"source": "PNG/Orange/texture_03.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_04.png",
+		"source": "PNG/Orange/texture_04.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_05.png",
+		"source": "PNG/Orange/texture_05.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_06.png",
+		"source": "PNG/Orange/texture_06.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_07.png",
+		"source": "PNG/Orange/texture_07.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_08.png",
+		"source": "PNG/Orange/texture_08.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_09.png",
+		"source": "PNG/Orange/texture_09.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_10.png",
+		"source": "PNG/Orange/texture_10.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_11.png",
+		"source": "PNG/Orange/texture_11.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_12.png",
+		"source": "PNG/Orange/texture_12.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/orange/texture_13.png",
+		"source": "PNG/Orange/texture_13.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_01.png",
+		"source": "PNG/Purple/texture_01.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_02.png",
+		"source": "PNG/Purple/texture_02.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_03.png",
+		"source": "PNG/Purple/texture_03.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_04.png",
+		"source": "PNG/Purple/texture_04.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_05.png",
+		"source": "PNG/Purple/texture_05.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_06.png",
+		"source": "PNG/Purple/texture_06.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_07.png",
+		"source": "PNG/Purple/texture_07.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_08.png",
+		"source": "PNG/Purple/texture_08.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_09.png",
+		"source": "PNG/Purple/texture_09.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_10.png",
+		"source": "PNG/Purple/texture_10.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_11.png",
+		"source": "PNG/Purple/texture_11.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_12.png",
+		"source": "PNG/Purple/texture_12.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/purple/texture_13.png",
+		"source": "PNG/Purple/texture_13.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_01.png",
+		"source": "PNG/Red/texture_01.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_02.png",
+		"source": "PNG/Red/texture_02.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_03.png",
+		"source": "PNG/Red/texture_03.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_04.png",
+		"source": "PNG/Red/texture_04.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_05.png",
+		"source": "PNG/Red/texture_05.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_06.png",
+		"source": "PNG/Red/texture_06.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_07.png",
+		"source": "PNG/Red/texture_07.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_08.png",
+		"source": "PNG/Red/texture_08.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_09.png",
+		"source": "PNG/Red/texture_09.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_10.png",
+		"source": "PNG/Red/texture_10.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_11.png",
+		"source": "PNG/Red/texture_11.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_12.png",
+		"source": "PNG/Red/texture_12.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "prototype/red/texture_13.png",
+		"source": "PNG/Red/texture_13.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "special/clip.png",
+		"source": "PNG/Orange/texture_08.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "special/trigger.png",
+		"source": "PNG/Purple/texture_08.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "special/skip.png",
+		"source": "PNG/Red/texture_08.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "special/hint.png",
+		"source": "PNG/Green/texture_08.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "special/sky.png",
+		"source": "PNG/Light/texture_06.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "range/floor.png",
+		"source": "PNG/Green/texture_02.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "range/light.png",
+		"source": "PNG/Light/texture_01.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "range/dark.png",
+		"source": "PNG/Dark/texture_01.png",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	}
+]
