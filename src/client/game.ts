@@ -93,7 +93,7 @@ export async function startGame(): Promise<void>
 		await placeProps(scene, library);
 
 	const bloodParam = params.get("blood");
-	const effects = new Effects(scene, bloodParam && bloodParam in BLOOD_COLORS ? (bloodParam as BloodColor) : "red");
+	const effects = new Effects(scene, arena.world, bloodParam && bloodParam in BLOOD_COLORS ? (bloodParam as BloodColor) : "red");
 	const name = params.get("name") ?? "Player";
 	// Only count when you open the room (or play offline). Offline you get the dummies to shoot at.
 	const requestedRules: RoomRules = {

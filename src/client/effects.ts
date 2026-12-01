@@ -9,6 +9,7 @@
 // Our particles are bigger than Quake's, so the spread is tighter than Quake's, or a single small
 // hit reads as confetti.
 import * as THREE from "three";
+import { World } from "../shared/world/world";
 
 /** A Doom/Quake map unit is about 1/32 m. */
 const UNIT = 1 / 32;
@@ -18,6 +19,8 @@ const SLOW_GRAVITY = 800 * 0.05 * UNIT;
 /** Chunk radii in meters: big enough to read at 15-20 m without looking like confetti up close. */
 const BLOOD_SIZE = 0.05;
 const GUNSHOT_SIZE = 0.035;
+/** How far below a burst to look for the floor its particles settle on, in meters. */
+const FLOOR_SEARCH = 4;
 /** Blood particles per point of damage (Quake uses 2, with much smaller particles). */
 const BLOOD_PER_DAMAGE = 0.65;
 /** Quake scatters particles 8 units around the hit; 3 keeps a burst reading as one splat. */
@@ -45,6 +48,8 @@ class Particles
 	private readonly dieAt = new Float32Array(MAX_PARTICLES).fill(-1);
 	private readonly spin = new Float32Array(MAX_PARTICLES);
 	private readonly sizes = new Float32Array(MAX_PARTICLES);
+	/** The lowest each particle may go: the floor under where it started, plus its size. */
+	private readonly floors = new Float32Array(MAX_PARTICLES);
 	private next = 0;
 	private time = 0;
 	private readonly matrix = new THREE.Matrix4();
@@ -69,8 +74,11 @@ class Particles
 		}
 	}
 
-	/** R_RunParticleEffect: count particles around org moving along dir, in 8 shades of one color. */
-	emit(org: THREE.Vector3, dir: THREE.Vector3, color: THREE.Color, count: number, size: number): void
+	/**
+	 * R_RunParticleEffect: count particles around org moving along dir, in 8 shades of one color.
+	 * floor: the height they settle on instead of sinking through (-Infinity for none).
+	 */
+	emit(org: THREE.Vector3, dir: THREE.Vector3, color: THREE.Color, count: number, size: number, floor: number): void
 	{
 		const shade = new THREE.Color();
 		for (let i = 0; i < count; i++)
@@ -83,6 +91,7 @@ class Particles
 			this.dieAt[p] = this.time + 0.1 * (1 + Math.floor(Math.random() * 4));
 			this.spin[p] = Math.random() * Math.PI * 2;
 			this.sizes[p] = size * (0.7 + Math.random() * 0.6);
+			this.floors[p] = floor + this.sizes[p]!;
 			// p->color = (color & ~7) + (rand() & 7): a palette row of 8 shades, dark to bright.
 			shade.copy(color).multiplyScalar(0.45 + 0.55 * (Math.floor(Math.random() * 8) / 7));
 			this.mesh.setColorAt(p, shade);
@@ -113,7 +122,7 @@ class Particles
 			}
 			v[i * 3 + 1]! -= SLOW_GRAVITY * dt;
 			p[i * 3]! += v[i * 3]! * dt;
-			p[i * 3 + 1] = Math.max(this.sizes[i]!, p[i * 3 + 1]! + v[i * 3 + 1]! * dt);
+			p[i * 3 + 1] = Math.max(this.floors[i]!, p[i * 3 + 1]! + v[i * 3 + 1]! * dt);
 			p[i * 3 + 2]! += v[i * 3 + 2]! * dt;
 
 			// No transparency on a lit mesh, so particles shrink away instead of fading.
@@ -132,7 +141,8 @@ export class Effects
 	private readonly particles = new Particles();
 	private color: BloodColor;
 
-	constructor(scene: THREE.Scene, color: BloodColor = "red")
+	/** world: what particles settle on instead of sinking through. */
+	constructor(scene: THREE.Scene, private readonly world: World, color: BloodColor = "red")
 	{
 		this.color = color;
 		scene.add(this.particles.mesh);
@@ -157,7 +167,7 @@ export class Effects
 	gunshot(at: THREE.Vector3, from: THREE.Vector3, damage: number): void
 	{
 		const org = at.clone().addScaledVector(from.clone().sub(at).normalize(), 4 * UNIT);
-		this.particles.emit(org, new THREE.Vector3(), GUNSHOT_COLOR, clamp(Math.round(damage / 2), 2, 10), GUNSHOT_SIZE);
+		this.particles.emit(org, new THREE.Vector3(), GUNSHOT_COLOR, clamp(Math.round(damage / 2), 2, 10), GUNSHOT_SIZE, this.floorUnder(org));
 	}
 
 	/** One burst per target per shot. at: the shot's hits on the target, averaged; damage: their total. */
@@ -171,7 +181,17 @@ export class Effects
 		const dir = back.clone().negate().add(new THREE.Vector3(0, crand(), 0)).addScaledVector(right, crand()).normalize()
 			.addScaledVector(back, 2).multiplyScalar(200 * 0.2 * 0.1 * UNIT);
 		const org = at.clone().addScaledVector(back, 4 * UNIT);
-		this.particles.emit(org, dir, new THREE.Color(this.bloodHex), clamp(Math.round(damage * BLOOD_PER_DAMAGE), 2, 128), BLOOD_SIZE);
+		this.particles.emit(org, dir, new THREE.Color(this.bloodHex), clamp(Math.round(damage * BLOOD_PER_DAMAGE), 2, 128), BLOOD_SIZE, this.floorUnder(org));
+	}
+
+	/**
+	 * The height of the floor below a point, from the map, so particles stop there. Particles fall
+	 * a few centimeters in their short lives, so how far down to look hardly matters.
+	 */
+	private floorUnder(at: THREE.Vector3): number
+	{
+		const trace = this.world.traceRay({ x: at.x, y: at.y, z: at.z }, { x: 0, y: -1, z: 0 }, FLOOR_SEARCH);
+		return trace.normal ? trace.end.y : -Infinity;
 	}
 
 	update(dt: number): void
