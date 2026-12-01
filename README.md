@@ -94,9 +94,16 @@ range. `range.map` is the firing range, for a start.
 
 It reads like GZDoom's DECORATE, with these differences:
 
+- A class is written one of two ways:
+  - `class SS_AWM : SS_Weapon`, ZScript's header. The parent is required: with none, UZDoom makes
+    it an `Object` (Actor's base, by way of `Thinker`), and only actors work here. Properties and
+    flags go in `Default { }`. Action functions, named arguments and `States(Weapon)` are only
+    allowed in this form. The states themselves are still DECORATE's (no `if`, variables or
+    `return`).
+  - `Actor SS_Shells : Ammo`, plain DECORATE: properties and flags directly in the body. The
+    ZScript-only features above are load errors here. Without a parent it's an `Actor`.
 - Sprite names can be any length, or all digits: `AWMBolt BCD 3`, `1911 A 1`. `#### #` works with or
   without quotes.
-- Class headers can start with the kind: `Weapon SS_AWM : SS_Weapon`, `Ammo Shells`. `Actor` works too.
 - Tics run at 35 per second, like Doom.
 - `A_FireBullets(h, v, count, damage)`: the damage is exactly what you write. Add
   `FBF_DOOMDAMAGE` to the flags for Doom's ×1d3 roll. The first-shot rule is GZDoom's: one bullet
@@ -109,7 +116,26 @@ It reads like GZDoom's DECORATE, with these differences:
 - `refire` only counts up for weapons that fire single bullets (it's only used for "first shot is
   exact"), and stops at 255.
 - New: `A_ZoomToggle`, `Weapon.ZoomFactor`, `Weapon.ZoomSpread` (spread multiplier while zoomed).
-- New: `A_WeaponRotate(pitch, yaw, roll)` for 3D viewmodels, alongside `A_WeaponOffset`.
+- `A_WeaponOffset`, `A_OverlayOffset` and `A_OverlayRotate` are GZDoom's, flags included
+  (`WOF_KEEPX`, `WOF_KEEPY`, `WOF_ADD`, `WOF_RELATIVE`). There's only the weapon's layer:
+  `PSP_WEAPON` or 0 work, other layers do nothing. `A_OverlayRotate` turns the weapon in the
+  screen's plane (positive is counter-clockwise), which on a 3D viewmodel is its roll.
+- Not GZDoom's: `A_WeaponPose(x, y, z, pitch, yaw, roll, flags)` for 3D viewmodels, the whole
+  pose at once (GZDoom only turns 3D weapon models in ZScript, with `ModifyBobLayer3D`). x and y
+  are `A_WeaponOffset`'s, z moves the gun forward (negative pulls it toward you), pitch tips the
+  muzzle up, yaw turns it left, roll is `A_OverlayRotate`'s. Omitted values reset to rest (0, 32,
+  0, no rotation), so pass the ones that change by name: `A_WeaponPose(y: 48, pitch: 16)`.
+  `A_WeaponPose()` resets the pose. With `WOF_ADD` the values add to the current pose and
+  omitted ones stay unchanged.
+- Named arguments, in a `class`: `A_FireBullets(3, 1.5, 1, 16, flags: FBF_NORANDOM)`. Same rules as
+  UZDoom: only parameters with a default can be named, after all the required ones, in the order
+  they're declared; plain arguments after a named one carry on from there. GZDoom's and RRWM's
+  actions use the parameter names from their ZScript declarations in UZDoom
+  (`A_WeaponOffset(wy: 40)`, `A_AlertMonsters(maxdist: 512)`), which sometimes differ from the
+  names in DECORATE documentation. Action functions use their own. Not supported inside
+  expressions (`random(...)`).
+- `A_Jump`, `A_JumpIf` and `A_JumpIfNoAmmo` take DECORATE's numbered jumps too: `A_JumpIf(x, 2)`
+  goes two states on (0 doesn't jump). It has to land on the class's own states.
 - New: `A_SetSprite("Name")` swaps the sprite and keeps the frame.
 - `A_StartSound(sound, channel, flags, volume, attenuation, pitch)` and the older `A_PlaySound`
   work like GZDoom's: a sound on a busy channel cuts off the one playing there, except on
@@ -119,8 +145,20 @@ It reads like GZDoom's DECORATE, with these differences:
 - New: `Weapon.Falloff near, far, fraction` (meters): full damage up to `near`, blending to
   `fraction` × damage at `far`. A fraction over 1 is reverse falloff (the AWM's damage climbs).
 - Right-click runs `AltFire`; on weapons without one it runs `Zoom` (with `WRF_ALLOWZOOM`).
-- From ZScript: trailing `;`, `Default { }`, `States(Weapon)`, and `{ A_One(); A_Two(); }` blocks
-  (plain calls only).
+- Either way: trailing `;` is optional, and `{ A_One(); A_Two(); }` blocks work (plain calls only).
+- Action functions, in a `class`: `action void A_FireRound(int count, double spread = 1.5) { A_FireBullets(spread, 1, count, 14); }`.
+  Call them from states like built-in actions. Their bodies are action blocks too, so `if`,
+  variables and return values aren't supported. Parameters can be used in any argument; `int`
+  and `bool` ones convert what's passed. Subclasses inherit them, and a subclass's function with the
+  same name replaces its parent's everywhere, even in inherited states (every function acts like
+  a ZScript `virtual` one). `A_Jump`/`A_JumpIf` inside one jumps, as it does in a state.
+  States in a base class can't `Goto` a label only the children have (like GZDoom); use
+  `ResolveState("Ready")` as the frame's action, as in ZScript: it looks the label up in the
+  weapon that's running and jumps there.
+- A loop of 0-tic states that nothing can jump out of (a `Wait` on a 0-tic frame whose action
+  doesn't jump) is a load error.
+  Calling the wrong number of arguments, a typo in a name, reusing a built-in action's name, or a
+  function that ends up calling itself is a load error.
 - GZDoom actions we haven't implemented load as warnings, not errors.
 
 ## Reloading
@@ -142,6 +180,10 @@ Modeled on RRWM, a reloading library for GZDoom weapons, built into `Weapon` ins
 - `A_ReloadFullClip`, `A_ReloadOneRound`, `A_CheckReloadDone` (jumps to `ReloadDone`, else
   `Ready`, when full, out of reserve, or interrupted), `A_DryReFire`. In a round-by-round loop,
   pressing reload again stops it, and firing goes to `FireReload`/`AltFireReload` if they exist.
+  `A_ReloadOneRound` starts a sequence that only `A_CheckReloadDone` or firing ends (`A_ReFire`
+  too, as in RRWM), so a fixed reload animation that loads with it, one round per step, has to
+  call `A_CheckReloadDone` before going back to `Ready`. A path from `A_ReloadOneRound` to `Ready`
+  without it is a load error.
 - Dry fire states: `DryFire`, `DryHold`, `DryFireCooldown` and their `DryAlt` versions.
 - `A_JumpIf(GetClipAmount() == 0, "Label")`. `invoker.GetClipAmount()` works too, and so do
   `GetClipCapacity()` and `CountInv("Type")`.
@@ -230,11 +272,19 @@ movement with `Player.*` properties, in Quake units (32 per meter) per second:
 
 | Class | Style |
 |---|---|
-| `SS_Player` (default) | **HybridMove**: QuakeWorld, plus hold-to-bunnyhop, Quake 3-style stair jumping, and Squake-style speed caps |
+| `SS_PlayerHybrid` (default) | **HybridMove**: QuakeWorld, plus hold-to-bunnyhop, Quake 3-style stair jumping, and Squake-style speed caps |
 | `SS_PlayerQW` | Plain QuakeWorld: no autojump (jumps buffer like QW's), no caps, no air step-up |
-| `SS_PlayerDoom` | Doom: `Player.Thrust` plus `Player.DoomFriction` per tic, GZDoom's `sv_aircontrol 0.25` |
+| `SS_Player` | **Simple**, the parent of the others: Doom movement with friction 0.8 and thrust 2.8, so little drift and a 490 ups top speed |
+| `SS_PlayerDoom` | Doom: `Player.Thrust` plus `Player.DoomFriction` per tic, and air control 0.25 with GZDoom's matching air friction (GZDoom's default `sv_aircontrol` is 1/256; Doom had none) |
 
 These classes are presets; every `Player.*` number is meant to become a slider in the host menu.
+
+In the Doom-style classes (Simple and Doom), hopping isn't faster than running: unlike GZDoom or
+Skulltag, air control only steers, and never raises your speed past running speed. The Quake-style
+classes keep bunnyhopping.
+
+Moving diagonally is no faster than moving straight. For Doom movement, `Player.NormalizeMove 0`
+lets forward and side thrust add up as in Doom instead, so a diagonal is about 1.41 times as fast.
 
 The Quake path follows QuakeWorld's `pmove.c` (GPL). Credits and terms for everything we took from
 elsewhere (Quake, ZMovement, Squake) are in `THIRD_PARTY.md`. Thank you my man Ivory.
@@ -272,4 +322,4 @@ whole frame, like GZDoom's model frames. With `Blend` it instead moves there thr
 the frame's own tics, starting from where the clip was, so DECORATE durations set the speed of each
 part of a clip (the 1911's slide goes back in 2 tics and home in 5).
 GZDoom's own `FrameIndex sprite frame model index`, with no clip, shows the rest pose. The model files' own clips only move parts (bolt handle, slide, shells); whole-gun
-motion is DECORATE's job via `A_WeaponOffset`/`A_WeaponRotate`.
+motion is DECORATE's job via `A_WeaponOffset`/`A_WeaponPose`.

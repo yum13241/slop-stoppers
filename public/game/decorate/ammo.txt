@@ -1,42 +1,42 @@
 // In endless FFA you only ever hold two of these (primary + sidearm), and an ammo box gives
 // each of them its BackpackAmount. MaxAmount stops anyone hoarding 400 sniper rounds.
 
-Ammo SS_PistolRounds
+Actor SS_PistolRounds : Ammo
 {
 	Inventory.Amount 12
 	Inventory.MaxAmount 96
 	Ammo.BackpackAmount 24
 }
 
-Ammo SS_RifleRounds
+Actor SS_RifleRounds : Ammo
 {
 	Inventory.Amount 30
 	Inventory.MaxAmount 180
 	Ammo.BackpackAmount 60
 }
 
-Ammo SS_SMGRounds
+Actor SS_SMGRounds : Ammo
 {
 	Inventory.Amount 40
 	Inventory.MaxAmount 240
 	Ammo.BackpackAmount 80
 }
 
-Ammo SS_BoltRounds
+Actor SS_BoltRounds : Ammo
 {
 	Inventory.Amount 5
 	Inventory.MaxAmount 25
 	Ammo.BackpackAmount 5
 }
 
-Ammo SS_SKSRounds
+Actor SS_SKSRounds : Ammo
 {
 	Inventory.Amount 10
 	Inventory.MaxAmount 50
 	Ammo.BackpackAmount 10
 }
 
-Ammo SS_Shells
+Actor SS_Shells : Ammo
 {
 	Inventory.Amount 8
 	Inventory.MaxAmount 40

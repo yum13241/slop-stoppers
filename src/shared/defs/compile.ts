@@ -1,6 +1,6 @@
 // Turns parsed classes into flat state tables the sim can step through, the same way GZDoom
 // does: every frame letter becomes its own state, and Loop/Wait/Goto become "next" indices.
-import { ActionCall, ClassDef, DecorateItem, StateItem, parseDecorate } from "./decorate";
+import { ActionCall, ClassDef, DecorateItem, FunctionDef, StateItem, parseDecorate } from "./decorate";
 import { DefsError } from "./lexer";
 import { Expr, Value, evaluate, isConstant } from "./expr";
 
@@ -23,6 +23,13 @@ export interface CompiledState
 	line: number;
 }
 
+export interface FunctionInfo extends FunctionDef
+{
+	/** The class that defined it. */
+	owner: string;
+	file: string;
+}
+
 export interface ClassInfo
 {
 	name: string;
@@ -35,6 +42,11 @@ export interface ClassInfo
 	states: CompiledState[];
 	/** Lowercase label -> state index, or STOP for labels that lead straight to Stop. */
 	labels: Map<string, number>;
+	/**
+	 * Lowercase name -> action function, the parent's included. A class's own replaces its parent's,
+	 * also in the states it inherits (like a ZScript virtual function).
+	 */
+	functions: Map<string, FunctionInfo>;
 	file: string;
 	line: number;
 }
@@ -45,10 +57,21 @@ export interface CompileResult
 	warnings: string[];
 }
 
+/**
+ * An action's parameters, for named arguments: UZDoom's own names where the action is GZDoom's.
+ * The first `required` have no default. `varargs`: more arguments can follow (A_Jump's labels).
+ */
+export interface ActionSignature
+{
+	params: readonly string[];
+	required: number;
+	varargs?: boolean;
+}
+
 export interface CompileOptions
 {
 	/** Action names the sim implements (any case). Unknown ones are warnings, so pasted GZDoom code still loads. */
-	knownActions?: ReadonlySet<string>;
+	knownActions?: ReadonlyMap<string, ActionSignature | null>;
 	/** Named constants usable in Offset() and property values. */
 	constants?: ReadonlyMap<string, Value>;
 }
@@ -72,16 +95,6 @@ Actor Health : Inventory {}
 Actor Powerup : Inventory {}
 Actor PlayerPawn : Actor {}
 `;
-
-const KIND_PARENTS: Record<string, string> = {
-	actor: "Actor",
-	weapon: "Weapon",
-	ammo: "Ammo",
-	armor: "Armor",
-	health: "Health",
-	powerup: "Powerup",
-	inventory: "Inventory",
-};
 
 const ROOTS = new Set(["actor", "inventory", "weapon", "ammo", "armor", "health", "powerup", "playerpawn"]);
 
@@ -170,7 +183,7 @@ export function compileClasses(defs: ClassDef[], options: CompileOptions = {}): 
 		building.add(key);
 
 		let parent: ClassInfo | null = null;
-		const parentName = def.parent ?? (key === "actor" ? null : KIND_PARENTS[def.kind] ?? "Actor");
+		const parentName = def.parent ?? (key === "actor" ? null : "Actor");
 		if (parentName)
 		{
 			const parentDef = pending.get(parentName.toLowerCase());
@@ -214,6 +227,7 @@ function compileClass(def: ClassDef, parent: ClassInfo | null, options: CompileO
 		flags: new Map(parent?.flags),
 		states: parent ? [...parent.states] : [],
 		labels: new Map(parent?.labels),
+		functions: new Map(parent?.functions),
 		file: def.file,
 		line: def.line,
 	};
@@ -233,8 +247,292 @@ function compileClass(def: ClassDef, parent: ClassInfo | null, options: CompileO
 	for (const flag of def.flags)
 		info.flags.set(flag.name.toLowerCase().replace(/^[a-z]+\./, ""), flag.on);
 
+	compileFunctions(def, info, options, warnings);
 	compileStates(def, info, parent, constantContext, options, warnings);
+	checkReloadSequences(info);
+	checkEndlessLoops(info);
+	checkJumpOffsets(def, info);
 	return info;
+}
+
+/** DECORATE's numbered jumps (A_JumpIf(x, 2): two states on) have to land on the class's own states, not inherited ones. */
+function checkJumpOffsets(def: ClassDef, info: ClassInfo): void
+{
+	const first = info.states.findIndex((state) => state.owner === def.name);
+	for (const state of info.states)
+	{
+		if (state.owner !== def.name)
+			continue;
+		for (const call of state.actions)
+		{
+			for (const label of JUMP_LABELS[call.name.toLowerCase()]?.(call.args) ?? [])
+			{
+				if (label?.kind !== "number" || !Number.isInteger(label.value))
+					continue;
+				const target = state.index + label.value;
+				if (target < first || target >= info.states.length)
+					throw new DefsError(`${call.name}: jumping ${label.value} states from here goes past the ${label.value < 0 ? "first" : "last"} state`, def.file, call.line);
+			}
+		}
+	}
+}
+
+/** Actions that can move the weapon to another state right away; any other 0-tic loop never ends. */
+const JUMPING = new Set(["a_jump", "a_jumpif", "a_jumpifnoammo", "a_refire", "a_dryrefire", "a_checkreloaddone", "a_raise", "a_lower", "resolvestate"]);
+
+/**
+ * 0-tic states that lead back to themselves, with nothing in them that jumps away (an action we
+ * don't implement does nothing, so it doesn't count), would run forever within one tic.
+ */
+function checkEndlessLoops(info: ClassInfo): void
+{
+	const zero = (index: number) => index !== STOP && info.states[index]!.tics === 0;
+	const checked = new Set<number>();
+	for (const start of info.states)
+	{
+		const path: number[] = [];
+		let index = start.index;
+		while (zero(index) && !checked.has(index) && !path.includes(index))
+		{
+			path.push(index);
+			index = info.states[index]!.next;
+		}
+		const loop = path.includes(index) ? path.slice(path.indexOf(index)) : [];
+		for (const i of path)
+			checked.add(i);
+		if (loop.length > 0 && !loop.some((i) => allCalls(info, info.states[i]!.actions).some((call) => JUMPING.has(call.name.toLowerCase()))))
+		{
+			const state = info.states[loop[0]!]!;
+			throw new DefsError(`'${info.name}': these 0-tic states loop forever, since nothing in them jumps away (Wait or Loop on a 0-tic frame?)`, state.file, state.line);
+		}
+	}
+}
+
+/** Every call a state makes, including the ones inside the action functions it uses. */
+function allCalls(info: ClassInfo, calls: readonly ActionCall[], out: ActionCall[] = [], seen = new Set<string>()): ActionCall[]
+{
+	for (const call of calls)
+	{
+		out.push(call);
+		const key = call.name.toLowerCase();
+		const fn = info.functions.get(key);
+		if (fn && !seen.has(key))
+		{
+			seen.add(key);
+			allCalls(info, fn.body, out, seen);
+		}
+	}
+	return out;
+}
+
+/** Which arguments of a jumping action are state labels. */
+const JUMP_LABELS: Record<string, (args: readonly (Expr | null)[]) => readonly (Expr | null)[]> = {
+	a_jump: (args) => args.slice(1),
+	a_jumpif: (args) => args.slice(1, 2),
+	a_jumpifnoammo: (args) => args.slice(0, 1),
+	a_refire: (args) => args.slice(0, 1),
+};
+
+/**
+ * RRWM's rule: a reload that loads with A_ReloadOneRound has started a sequence, and only
+ * A_CheckReloadDone ends it. One that gets back to Ready without it stays "in a reload" and
+ * refuses the next one. Firing ends a sequence too, so A_ReFire's way into Fire is fine.
+ */
+function checkReloadSequences(info: ClassInfo): void
+{
+	const ready = info.labels.get("ready");
+	if (ready === undefined)
+		return;
+	const calls = info.states.map((state) => allCalls(info, state.actions));
+	const makes = (index: number, name: string) => calls[index]!.some((call) => call.name.toLowerCase() === name);
+	const successors = (index: number): number[] =>
+	{
+		const next = [info.states[index]!.next];
+		for (const call of calls[index]!)
+		{
+			for (const label of JUMP_LABELS[call.name.toLowerCase()]?.(call.args) ?? [])
+			{
+				const target = label?.kind === "string" ? info.labels.get(label.value.toLowerCase())
+					: label?.kind === "number" && label.value !== 0 ? index + label.value : undefined;
+				if (target !== undefined)
+					next.push(target);
+			}
+		}
+		return next;
+	};
+
+	for (const start of info.states)
+	{
+		if (!makes(start.index, "a_reloadoneround") || makes(start.index, "a_checkreloaddone"))
+			continue;
+		const seen = new Set<number>();
+		const queue = successors(start.index);
+		while (queue.length > 0)
+		{
+			const index = queue.pop()!;
+			if (index === STOP || seen.has(index) || makes(index, "a_checkreloaddone"))
+				continue;
+			if (index === ready)
+				throw new DefsError(`'${info.name}': this A_ReloadOneRound can reach Ready without passing A_CheckReloadDone, so the reload never ends; call A_CheckReloadDone before going back to Ready`, start.file, start.line);
+			seen.add(index);
+			queue.push(...successors(index));
+		}
+	}
+}
+
+function compileFunctions(def: ClassDef, info: ClassInfo, options: CompileOptions, warnings: string[]): void
+{
+	const fail = (message: string, line: number): never =>
+	{
+		throw new DefsError(message, def.file, line);
+	};
+
+	const own = new Set<string>();
+	for (const fn of def.functions)
+	{
+		const key = fn.name.toLowerCase();
+		if (own.has(key))
+			fail(`'${def.name}' already has a function called '${fn.name}'`, fn.line);
+		if (options.knownActions?.has(key))
+			fail(`'${fn.name}' is the name of a built-in action`, fn.line);
+		own.add(key);
+		info.functions.set(key, { ...fn, owner: def.name, file: def.file });
+	}
+
+	for (const fn of def.functions)
+	{
+		const params = new Set(fn.params.map((p) => p.name.toLowerCase()));
+		for (const param of fn.params)
+		{
+			if (param.fallback)
+				checkNames(param.fallback, new Set(), options, (message) => fail(`default for '${param.name}': ${message}`, param.line));
+		}
+		for (const call of fn.body)
+		{
+			checkCall(call, info, options, warnings, def.file);
+			for (const arg of call.args)
+			{
+				if (arg)
+					checkNames(arg, params, options, (message) => fail(`${call.name}: ${message}`, call.line));
+			}
+		}
+	}
+
+	// A function that ends up calling itself would never finish. Overrides can make new cycles, so
+	// every class checks its own view.
+	const done = new Set<string>();
+	const visit = (fn: FunctionInfo, path: string[]) =>
+	{
+		const key = fn.name.toLowerCase();
+		if (path.includes(key))
+		{
+			const cycle = [...path.slice(path.indexOf(key)), key].map((name) => info.functions.get(name)!.name);
+			throw new DefsError(`'${fn.name}' calls itself (${cycle.join(" -> ")}), so it would never finish`, fn.file, fn.line);
+		}
+		if (done.has(key))
+			return;
+		for (const call of fn.body)
+		{
+			const callee = info.functions.get(call.name.toLowerCase());
+			if (callee)
+				visit(callee, [...path, key]);
+		}
+		done.add(key);
+	};
+	for (const fn of info.functions.values())
+		visit(fn, []);
+}
+
+/** Warns about unimplemented actions; a call to an action function must pass what it needs. */
+function checkCall(call: ActionCall, info: ClassInfo, options: CompileOptions, warnings: string[], file: string): void
+{
+	const fail = (message: string): never =>
+	{
+		throw new DefsError(message, file, call.line);
+	};
+	const key = call.name.toLowerCase();
+	const fn = info.functions.get(key);
+	const known = options.knownActions?.get(key);
+	if (!fn && options.knownActions && !options.knownActions.has(key))
+	{
+		warnings.push(`${file}:${call.line}: '${call.name}' isn't implemented yet; it will do nothing`);
+		return;
+	}
+
+	// Without the list of actions (compiling only for the player classes, say), built-in actions'
+	// parameters aren't known, and nothing will run them.
+	if (call.names && (fn || options.knownActions))
+	{
+		const signature = fn ? { params: fn.params.map((p) => p.name), required: fn.params.filter((p) => !p.fallback).length } : known;
+		if (!signature)
+			fail(`'${call.name}' doesn't take named arguments here; pass them in order`);
+		placeNamedArguments(call, signature!, fail);
+	}
+
+	// GZDoom's argument order; the other way round, the jump never happens.
+	if (key === "a_jump" && call.args[0]?.kind === "string")
+		fail(`A_Jump takes the chance first, then the labels: A_Jump(256, "${call.args[0].value}")`);
+	if (!fn)
+		return;
+	if (call.args.length > fn.params.length)
+		fail(`'${fn.name}' takes ${fn.params.length} argument${fn.params.length === 1 ? "" : "s"}, not ${call.args.length}`);
+	const missing = fn.params.find((p, i) => !p.fallback && !call.args[i]);
+	if (missing)
+		fail(`'${fn.name}' needs a value for '${missing.name}'`);
+}
+
+/**
+ * ZScript's rules for named arguments (UZDoom's FxVMFunctionCall): only optional parameters can
+ * be named, only once the required ones are passed, in the order they're declared, and plain
+ * arguments after one carry on from there. Skipped parameters get their defaults.
+ */
+function placeNamedArguments(call: ActionCall, signature: ActionSignature, fail: (message: string) => never): void
+{
+	const placed: (Expr | null)[] = [];
+	let index = 0;
+	call.args.forEach((arg, i) =>
+	{
+		const name = call.names![i];
+		if (name)
+		{
+			const at = signature.params.findIndex((param) => param.toLowerCase() === name.toLowerCase());
+			if (at < 0)
+				fail(`'${call.name}' has no parameter called '${name}' (it has ${signature.params.join(", ") || "none"})`);
+			if (at < signature.required || index < signature.required)
+				fail(`'${name}': named arguments can only come after the required ones (${signature.params.slice(0, signature.required).join(", ")}), passed in order`);
+			if (at < index)
+				fail(`'${name}' comes before an argument already passed; named arguments go in the order the parameters do (${signature.params.join(", ")})`);
+			index = at;
+		}
+		if (index >= signature.params.length && !signature.varargs)
+			fail(`too many arguments for '${call.name}'`);
+		placed[index++] = arg;
+	});
+	call.args = Array.from(placed, (arg) => arg ?? null);
+	delete call.names;
+}
+
+/** Catches typos in names (a misspelled flag or parameter) at load time instead of mid-game. */
+function checkNames(expr: Expr, params: ReadonlySet<string>, options: CompileOptions, fail: (message: string) => never): void
+{
+	switch (expr.kind)
+	{
+		case "name":
+			if (options.constants && !params.has(expr.name.toLowerCase()) && !options.constants.has(expr.name.toUpperCase()) && !options.constants.has(expr.name))
+				fail(`unknown name '${expr.name}'`);
+			return;
+		case "unary":
+			checkNames(expr.operand, params, options, fail);
+			return;
+		case "binary":
+			checkNames(expr.left, params, options, fail);
+			checkNames(expr.right, params, options, fail);
+			return;
+		case "call":
+			for (const arg of expr.args)
+				checkNames(arg, params, options, fail);
+			return;
+	}
 }
 
 interface PendingGoto
@@ -305,14 +603,8 @@ function compileStates(
 					}
 				}
 
-				if (options.knownActions)
-				{
-					for (const action of item.actions)
-					{
-						if (!options.knownActions.has(action.name.toLowerCase()))
-							warnings.push(`${def.file}:${action.line}: '${action.name}' isn't implemented yet; it will do nothing`);
-					}
-				}
+				for (const action of item.actions)
+					checkCall(action, info, options, warnings, def.file);
 
 				for (const frame of item.frames)
 				{

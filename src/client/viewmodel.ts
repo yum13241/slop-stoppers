@@ -1,6 +1,7 @@
 // Draws the first-person weapon from the sim's weapon sprite: MODELDEF picks the model and clip
 // for the current sprite+frame, and the sprite's position/rotation move it around like GZDoom
-// moves a HUD sprite (A_Raise/A_Lower, A_WeaponOffset), plus our A_WeaponRotate.
+// moves a HUD sprite (A_Raise/A_Lower, A_WeaponOffset, A_OverlayRotate), plus our A_WeaponPose's
+// depth and turns.
 import * as THREE from "three";
 import { ClassInfo, CompiledState } from "../shared/defs/compile";
 import { findBinding, FrameBinding, ModelDef } from "../shared/defs/modeldef";
@@ -22,6 +23,7 @@ interface Snapshot
 {
 	x: number;
 	y: number;
+	z: number;
 	pitch: number;
 	yaw: number;
 	roll: number;
@@ -59,7 +61,7 @@ interface Slot
 
 function snapshot(sprite: PSprite): Snapshot
 {
-	return { x: sprite.x, y: sprite.y, pitch: sprite.pitch, yaw: sprite.yaw, roll: sprite.roll };
+	return { x: sprite.x, y: sprite.y, z: sprite.z, pitch: sprite.pitch, yaw: sprite.yaw, roll: sprite.roll };
 }
 
 // Guns are normalized so the muzzle faces -Z; the muzzle is the middle of the front-most vertices.
@@ -221,7 +223,8 @@ export class Viewmodel
 			const side = this.hand === "left" ? -1 : 1;
 			const drop = (lerp(a.y, b.y) - WEAPON_TOP) * UNIT;
 			this.anchor.scale.x = side;
-			this.anchor.position.set(HAND_SHIFT[this.hand] + side * (lerp(a.x, b.x) * UNIT + bob.x), -drop + bob.y, 0);
+			// The camera looks down -z, so forward is negative.
+			this.anchor.position.set(HAND_SHIFT[this.hand] + side * (lerp(a.x, b.x) * UNIT + bob.x), -drop + bob.y, -lerp(a.z, b.z) * UNIT);
 			// Lowering also tips the gun forward a bit so it reads as "put away", not "slid down".
 			this.anchor.rotation.set(lerp(a.pitch, b.pitch) * DEG - drop * 1.2, side * lerp(a.yaw, b.yaw) * DEG, side * lerp(a.roll, b.roll) * DEG, "YXZ");
 		}

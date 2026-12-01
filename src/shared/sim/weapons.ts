@@ -2,7 +2,8 @@
 // It follows GZDoom's psprite rules closely (A_WeaponReady sets what's allowed, the next tic
 // acts on it; A_Raise/A_Lower move the weapon between WEAPONBOTTOM and WEAPONTOP), plus our
 // additions: a switch window that stays open until Ready, RRWM-style clips and reloading, and zoom spread.
-import { ClassInfo, CompiledState, STOP, findState, isDescendant } from "../defs/compile";
+import { ActionSignature, ClassInfo, CompiledState, FunctionInfo, STOP, findState, isDescendant } from "../defs/compile";
+import { ActionCall } from "../defs/decorate";
 import { Value, evaluate } from "../defs/expr";
 import { SimRandom } from "./random";
 
@@ -43,8 +44,16 @@ export const WEAPON_CONSTANTS: ReadonlyMap<string, Value> = new Map<string, Valu
 	["WOF_KEEPY", 2],
 	["WOF_ADD", 4],
 	["WOF_INTERPOLATE", 8],
+	["WOF_RELATIVE", 16],
+	["WOF_ZEROY", 32],
+	// Layers. We only have the weapon's; actions aimed at any other layer do nothing.
+	["PSP_WEAPON", 1],
+	["PSP_FLASH", 1000],
 	["ZOOM_INSTANT", 1],
 	["ZOOM_NOSCALETURNING", 2],
+	["AMF_TARGETEMITTER", 1],
+	["AMF_TARGETNONPLAYER", 2],
+	["AMF_EMITFROMTARGET", 4],
 	["CHAN_AUTO", 0],
 	["CHAN_WEAPON", 1],
 	["CHAN_VOICE", 2],
@@ -136,14 +145,31 @@ export class HeldWeapon
 		this.clipCapacity = Math.max(0, Number(info.properties.get("weapon.clipcapacity")?.[0] ?? 0));
 		this.clip = this.clipCapacity;
 		this.reloadMode = Number(info.properties.get("weapon.reloadmode")?.[0] ?? RM_SEMIAUTO);
-		this.tracksRefire = info.states.some((state) => state.actions.some((action) =>
+		// A count that comes from a function's parameter could be 1, so it counts.
+		this.tracksRefire = info.states.some((state) => someCall(info, state.actions, (action) =>
 		{
 			if (action.name.toLowerCase() !== "a_firebullets")
 				return false;
 			const count = action.args[2];
-			return !count || (count.kind === "number" && count.value === 1);
+			return !count || count.kind !== "number" || count.value === 1;
 		}));
 	}
+}
+
+/** Whether any of these calls, or any call inside the action functions they use, passes the test. */
+export function someCall(info: ClassInfo, calls: readonly ActionCall[], test: (call: ActionCall) => boolean, seen = new Set<string>()): boolean
+{
+	return calls.some((call) =>
+	{
+		if (test(call))
+			return true;
+		const key = call.name.toLowerCase();
+		const fn = info.functions.get(key);
+		if (!fn || seen.has(key))
+			return false;
+		seen.add(key);
+		return someCall(info, fn.body, test, seen);
+	});
 }
 
 /** The weapon sprite layer: which state it's in and where it sits on screen. */
@@ -156,7 +182,9 @@ export interface PSprite
 	/** Doom units: x is sideways, y is height (WEAPON_TOP when fully raised). */
 	x: number;
 	y: number;
-	/** Our addition for 3D viewmodels: degrees, set by A_WeaponRotate. */
+	/** Not GZDoom's, for 3D viewmodels (A_WeaponPose): forward, away from the camera, in the same units as x. */
+	z: number;
+	/** Not GZDoom's, for 3D viewmodels: degrees, set by A_WeaponPose (roll by A_OverlayRotate too). */
 	pitch: number;
 	yaw: number;
 	roll: number;
@@ -187,7 +215,8 @@ export interface WeaponState
 	previousInput: WeaponInput;
 }
 
-type ActionFn = (user: WeaponUser, args: Value[]) => void;
+/** An argument left out, or skipped by a named one, is undefined: the action uses its default. */
+type ActionFn = (user: WeaponUser, args: (Value | undefined)[]) => void;
 
 const ACTIONS = new Map<string, ActionFn>();
 
@@ -196,7 +225,51 @@ function action(name: string, fn: ActionFn): void
 	ACTIONS.set(name.toLowerCase(), fn);
 }
 
-export const KNOWN_WEAPON_ACTIONS: ReadonlySet<string> = new Set<string>();
+/**
+ * Parameter names, for named arguments (A_FireBullets(3, 1, 1, 16, flags: 0)). GZDoom's and RRWM's
+ * actions use the names from their ZScript declarations. An action missing from here only takes
+ * arguments in order.
+ */
+const SIGNATURES: Record<string, ActionSignature> = {
+	A_WeaponReady: { params: ["flags"], required: 0 },
+	A_ReloadableWeaponReady: { params: ["flags"], required: 0 },
+	A_Raise: { params: ["raisespeed"], required: 0 },
+	A_Lower: { params: ["lowerspeed"], required: 0 },
+	A_FireBullets: { params: ["spread_xy", "spread_z", "numbullets", "damageperbullet", "pufftype", "flags", "range", "missile", "Spawnheight", "Spawnofs_xy"], required: 4 },
+	A_CustomPunch: { params: ["damage", "norandom", "flags", "pufftype", "range", "lifesteal", "lifestealmax", "armorbonustype", "MeleeSound", "MissSound"], required: 1 },
+	A_Punch: { params: [], required: 0 },
+	A_ReFire: { params: ["flash", "autoSwitch"], required: 0 },
+	A_DryReFire: { params: [], required: 0 },
+	A_ClearReFire: { params: [], required: 0 },
+	A_GunFlash: { params: ["flashlabel", "flags"], required: 0 },
+	A_ZoomFactor: { params: ["zoom", "flags"], required: 0 },
+	A_ReloadFullClip: { params: [], required: 0 },
+	A_ReloadOneRound: { params: [], required: 0 },
+	A_CheckReloadDone: { params: [], required: 0 },
+	A_JumpIf: { params: ["expression", "label"], required: 2 },
+	A_JumpIfNoAmmo: { params: ["label"], required: 1 },
+	A_Jump: { params: ["chance", "label"], required: 2, varargs: true },
+	ResolveState: { params: ["st"], required: 1 },
+	A_WeaponOffset: { params: ["wx", "wy", "flags"], required: 0 },
+	A_OverlayOffset: { params: ["layer", "wx", "wy", "flags"], required: 0 },
+	A_OverlayRotate: { params: ["layer", "degrees", "flags"], required: 1 },
+	A_StartSound: { params: ["whattoplay", "slot", "flags", "volume", "attenuation", "pitch", "startTime"], required: 1 },
+	A_PlaySound: { params: ["whattoplay", "slot", "volume", "looping", "attenuation", "local", "pitch"], required: 0 },
+	A_Light0: { params: [], required: 0 },
+	A_Light1: { params: [], required: 0 },
+	A_Light2: { params: [], required: 0 },
+	A_SetCrosshair: { params: ["xhair"], required: 1 },
+	A_Recoil: { params: ["xyvel"], required: 1 },
+	A_CheckReload: { params: [], required: 0 },
+	A_AlertMonsters: { params: ["maxdist", "flags"], required: 0 },
+	// Not GZDoom's.
+	A_ZoomToggle: { params: ["zoom"], required: 0 },
+	A_SetSprite: { params: ["sprite"], required: 1 },
+	A_WeaponPose: { params: ["x", "y", "z", "pitch", "yaw", "roll", "flags"], required: 0 },
+};
+
+/** Every action the sim implements (lowercase), with its parameters if they can be named. */
+export const KNOWN_WEAPON_ACTIONS: ReadonlyMap<string, ActionSignature | null> = new Map<string, ActionSignature | null>();
 
 export class WeaponUser
 {
@@ -206,7 +279,7 @@ export class WeaponUser
 
 	ready: HeldWeapon | null = null;
 	pending: HeldWeapon | null = null;
-	readonly psprite: PSprite = { state: null, tics: 0, sprite: "TNT1", frame: "A", x: 0, y: WEAPON_BOTTOM, pitch: 0, yaw: 0, roll: 0 };
+	readonly psprite: PSprite = { state: null, tics: 0, sprite: "TNT1", frame: "A", x: 0, y: WEAPON_BOTTOM, z: 0, pitch: 0, yaw: 0, roll: 0 };
 
 	refire = 0;
 	zoomFactor = 1;
@@ -566,9 +639,7 @@ export class WeaponUser
 		const held = this.ready!;
 		if (this.canFire(alt))
 		{
-			// Firing breaks out of a round-by-round reload, into FireReload if the weapon has one.
-			const fromReload = held.sequence === "inProgress" || held.sequence === "interruptible" || held.sequence === "interrupted";
-			held.sequence = "none";
+			const fromReload = this.leaveReloadSequence();
 			this.firingAlt = alt;
 			this.lastAttack = "fire";
 			this.switchWindow = false;
@@ -586,6 +657,18 @@ export class WeaponUser
 		if (this.autoSwitch && !this.hasAnyAmmo(held) && this.switchToBest())
 			return true;
 		return this.dryFire(alt, ["DryFire"]);
+	}
+
+	/**
+	 * RRWM's GetNextAttackState: firing (from Ready or A_ReFire) breaks out of a round-by-round
+	 * reload. Returns whether there was one, to pick FireReload/AltFireReload if the weapon has them.
+	 */
+	private leaveReloadSequence(): boolean
+	{
+		const held = this.ready!;
+		const fromReload = held.sequence === "inProgress" || held.sequence === "interruptible" || held.sequence === "interrupted";
+		held.sequence = "none";
+		return fromReload;
 	}
 
 	private dryFire(alt: boolean, labels: string[]): boolean
@@ -617,9 +700,17 @@ export class WeaponUser
 			if (this.ready!.tracksRefire)
 				this.refire = Math.min(this.refire + 1, MAX_REFIRE);
 			this.lastAttack = "fire";
+			// A label goes straight there, as in GZDoom; RRWM's sequence handling is in the default
+			// attack state (its GetAtkState), so only that path leaves a reload.
 			if (label !== undefined && label !== "")
+			{
 				this.setLabel(String(label));
-			else if (!this.setLabel(alt ? "AltHold" : "Hold"))
+				return;
+			}
+			const fromReload = this.leaveReloadSequence();
+			if (fromReload && this.setLabel(alt ? "AltFireReload" : "FireReload"))
+				return;
+			if (!this.setLabel(alt ? "AltHold" : "Hold"))
 				this.setLabel(alt ? "AltFire" : "Fire");
 			return;
 		}
@@ -678,6 +769,22 @@ export class WeaponUser
 		held.sequence = "none";
 	}
 
+	/**
+	 * Where a jump action goes: a state label, or DECORATE's number of states forward from the one
+	 * that's running (0 doesn't jump; the compiler checks it stays inside the class's states).
+	 */
+	jumpTo(target: Value | undefined): void
+	{
+		if (typeof target === "number")
+		{
+			if (target !== 0 && this.psprite.state)
+				this.setState(this.psprite.state.index + target);
+			return;
+		}
+		if (target !== undefined && target !== "")
+			this.setLabel(String(target));
+	}
+
 	setLabel(label: string, offset = 0): boolean
 	{
 		if (!this.ready)
@@ -718,15 +825,8 @@ export class WeaponUser
 			}
 
 			const serial = ++this.stateSerial;
-			for (const call of state.actions)
-			{
-				const fn = ACTIONS.get(call.name.toLowerCase());
-				if (fn)
-					fn(this, call.args.map((arg) => evaluate(arg, this.evalContext())));
-				// The action jumped somewhere; that jump already set up the new state.
-				if (this.stateSerial !== serial)
-					return;
-			}
+			if (!this.runCalls(state.actions, null, serial))
+				return;
 
 			if (sprite.tics !== 0)
 				return;
@@ -735,10 +835,47 @@ export class WeaponUser
 		throw new Error(`${this.ready?.info.name}: more than 1000 zero-tic states in a row (an endless 0-tic loop?)`);
 	}
 
-	private evalContext()
+	/**
+	 * Runs action calls in order, going into the weapon's own action functions. Returns false if one
+	 * jumped somewhere (that jump already set up the new state, so the rest don't run), even from
+	 * inside a function: our action blocks jump the way DECORATE's single actions do.
+	 */
+	private runCalls(calls: readonly ActionCall[], locals: ReadonlyMap<string, Value> | null, serial: number): boolean
+	{
+		for (const call of calls)
+		{
+			const args = call.args.map((arg) => (arg ? evaluate(arg, this.evalContext(locals)) : undefined));
+			const fn = this.ready?.info.functions.get(call.name.toLowerCase());
+			if (fn)
+			{
+				if (!this.runCalls(fn.body, this.bindArgs(fn, args), serial))
+					return false;
+				continue;
+			}
+			ACTIONS.get(call.name.toLowerCase())?.(this, args);
+			if (this.stateSerial !== serial)
+				return false;
+		}
+		return true;
+	}
+
+	/** A function's parameters by lowercase name: what was passed, else the default, as the declared type. */
+	private bindArgs(fn: FunctionInfo, args: (Value | undefined)[]): Map<string, Value>
+	{
+		const locals = new Map<string, Value>();
+		fn.params.forEach((param, i) =>
+		{
+			// An override can want more than the parent's states pass it; what's missing is 0.
+			const value = args[i] ?? (param.fallback ? evaluate(param.fallback, this.evalContext(null)) : 0);
+			locals.set(param.name.toLowerCase(), param.type === "int" ? Math.trunc(Number(value)) : param.type === "bool" ? Boolean(value) : value);
+		});
+		return locals;
+	}
+
+	private evalContext(locals: ReadonlyMap<string, Value> | null = null)
 	{
 		return {
-			constant: (name: string) => WEAPON_CONSTANTS.get(name.toUpperCase()),
+			constant: (name: string) => locals?.get(name.toLowerCase()) ?? WEAPON_CONSTANTS.get(name.toUpperCase()),
 			call: (name: string, args: Value[]) =>
 			{
 				switch (name.toLowerCase())
@@ -796,7 +933,7 @@ export class WeaponUser
 		this.pending = null;
 		this.ready = next;
 		this.psprite.x = 0;
-		this.psprite.pitch = this.psprite.yaw = this.psprite.roll = 0;
+		this.psprite.z = this.psprite.pitch = this.psprite.yaw = this.psprite.roll = 0;
 		if (!next)
 		{
 			this.psprite.state = null;
@@ -909,36 +1046,92 @@ action("A_CheckReloadDone", (user) => user.checkReloadDone());
 action("A_JumpIf", (user, [condition, label]) =>
 {
 	if (condition)
-		user.setLabel(String(label));
+		user.jumpTo(label);
 });
 // GZDoom's: jump if this fire mode can't shoot, counting both the clip and the reserve.
 action("A_JumpIfNoAmmo", (user, [label]) =>
 {
 	const alt = user.isFiringAlt;
 	if (!user.canFire(alt) && !user.hasAmmo(alt))
-		user.setLabel(String(label));
+		user.jumpTo(label);
 });
 
 action("A_Jump", (user, [chance, ...labels]) =>
 {
 	if (labels.length > 0 && user.random.byte() < num(chance, 0))
-		user.setLabel(String(labels[user.random.byte() % labels.length]));
+		user.jumpTo(labels[user.random.byte() % labels.length]);
 });
 
-action("A_WeaponOffset", (user, [x, y, flags]) =>
+// ZScript's ResolveState: the label looked up in the weapon that's running, not the class the
+// state was written in, so a base class's states can jump to a child's Ready. Used as a state's
+// action it jumps, as in ZScript (the state it returns is where the frame goes); null doesn't.
+action("ResolveState", (user, [label]) =>
 {
-	const f = num(flags, 0);
-	const sprite = user.psprite;
-	if (!(f & 1))
-		sprite.x = (f & 4 ? sprite.x : 0) + num(x, 0);
-	if (!(f & 2))
-		sprite.y = (f & 4 ? sprite.y : 0) + num(y, 32);
+	if (label !== undefined && label !== "" && label !== 0)
+		user.setLabel(String(label));
 });
-action("A_WeaponRotate", (user, [pitch, yaw, roll]) =>
+
+const WOF = { KEEPX: 1, KEEPY: 2, ADD: 4, RELATIVE: 16 };
+
+/** Whether an Overlay action's layer is the weapon: PSP_WEAPON, or 0 for the layer calling it (ours is always the weapon). */
+const isWeaponLayer = (layer: Value | undefined) => layer === undefined || Number(layer) === 0 || Number(layer) === 1;
+
+// GZDoom's A_OverlayOffset, which A_WeaponOffset is for PSP_WEAPON. WOF_RELATIVE turns the offset
+// with the weapon's A_OverlayRotate angle, using GZDoom's formula.
+function overlayOffset(user: WeaponUser, x: number, y: number, flags: number): void
 {
-	user.psprite.pitch = num(pitch, 0);
-	user.psprite.yaw = num(yaw, 0);
-	user.psprite.roll = num(roll, 0);
+	if (flags & WOF.KEEPX && flags & WOF.KEEPY)
+		return;
+	const sprite = user.psprite;
+	if (flags & WOF.RELATIVE)
+	{
+		const angle = sprite.roll * (Math.PI / 180);
+		[x, y] = [x * Math.cos(angle) + y * Math.sin(angle), x * Math.sin(angle) - y * Math.cos(angle)];
+	}
+	if (!(flags & WOF.KEEPX))
+		sprite.x = (flags & WOF.ADD ? sprite.x : 0) + x;
+	if (!(flags & WOF.KEEPY))
+		sprite.y = (flags & WOF.ADD ? sprite.y : 0) + y;
+}
+
+action("A_WeaponOffset", (user, [x, y, flags]) => overlayOffset(user, num(x, 0), num(y, 32), num(flags, 0)));
+action("A_OverlayOffset", (user, [layer, x, y, flags]) =>
+{
+	if (isWeaponLayer(layer))
+		overlayOffset(user, num(x, 0), num(y, 32), num(flags, 0));
+});
+// GZDoom's: turns the weapon in the screen's plane, positive counter-clockwise. On a 3D viewmodel
+// that's its roll.
+action("A_OverlayRotate", (user, [layer, degrees, flags]) =>
+{
+	if (isWeaponLayer(layer))
+		user.psprite.roll = (num(flags, 0) & WOF.ADD ? user.psprite.roll : 0) + num(degrees, 0);
+});
+/**
+ * Not GZDoom's, for 3D viewmodels: sets the whole pose. x and y are A_WeaponOffset's, z moves the
+ * gun forward (negative is toward the camera), pitch tips the muzzle up, yaw turns it left, and
+ * roll is A_OverlayRotate's. Omitted values reset to rest (0, 32, 0, no rotation). With WOF_ADD
+ * the values add to the current pose and omitted ones stay unchanged.
+ */
+action("A_WeaponPose", (user, [x, y, z, pitch, yaw, roll, flags]) =>
+{
+	const sprite = user.psprite;
+	if (num(flags, 0) & WOF.ADD)
+	{
+		sprite.x += num(x, 0);
+		sprite.y += num(y, 0);
+		sprite.z += num(z, 0);
+		sprite.pitch += num(pitch, 0);
+		sprite.yaw += num(yaw, 0);
+		sprite.roll += num(roll, 0);
+		return;
+	}
+	sprite.x = num(x, 0);
+	sprite.y = num(y, WEAPON_TOP);
+	sprite.z = num(z, 0);
+	sprite.pitch = num(pitch, 0);
+	sprite.yaw = num(yaw, 0);
+	sprite.roll = num(roll, 0);
 });
 action("A_SetSprite", (user, [name]) => { user.psprite.sprite = String(name); });
 
@@ -957,5 +1150,13 @@ action("A_PlaySound", (user, [name, channel, volume, _looping, attenuation, _loc
 for (const name of ["A_Light0", "A_Light1", "A_Light2", "A_SetCrosshair", "A_AlertMonsters", "A_Recoil", "A_CheckReload"])
 	action(name, () => {});
 
-for (const name of ACTIONS.keys())
-	(KNOWN_WEAPON_ACTIONS as Set<string>).add(name);
+{
+	const signatures = new Map(Object.entries(SIGNATURES).map(([name, signature]) => [name.toLowerCase(), signature]));
+	for (const [name] of signatures)
+	{
+		if (!ACTIONS.has(name))
+			throw new Error(`SIGNATURES names '${name}', which isn't an action`);
+	}
+	for (const name of ACTIONS.keys())
+		(KNOWN_WEAPON_ACTIONS as Map<string, ActionSignature | null>).set(name, signatures.get(name) ?? null);
+}

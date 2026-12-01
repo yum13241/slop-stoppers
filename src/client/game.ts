@@ -775,7 +775,7 @@ export async function startGame(): Promise<void>
 			net,
 			`${sim.alive ? `health ${health}` : deadTics >= RESPAWN_PROMPT_TICS ? "you died: fire or jump to respawn" : "you died"}   frags ${mine?.frags ?? 0}   deaths ${mine?.deaths ?? 0}`,
 			`${tagOf(defs.classes, user.ready?.info.name ?? null)}${user.pending ? ` -> ${tagOf(defs.classes, user.pending.info.name)}` : ""}   ${ammoText(user)}   zoom ${user.zoomFactor.toFixed(1)}x`,
-			`${tagOf(defs.classes, playerClasses(defs.classes)[sim.moveClass]?.name ?? null)} movement   ${Math.round(sim.mover.horizontalSpeed * UNITS_PER_METER)} ups${sim.mover.onGround ? "" : "   (air)"}   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
+			`${tagOf(defs.classes, playerClasses(defs.classes)[sim.moveClass]?.name ?? null)} movement   ${Math.round(sim.mover.movedSpeed * UNITS_PER_METER)} ups${sim.mover.onGround ? "" : "   (air)"}   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
 			"",
 			...killfeed.filter((k) => k.until >= now).map((k) => k.text),
 		];

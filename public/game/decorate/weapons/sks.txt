@@ -1,14 +1,23 @@
-// Semi-auto rifle. Zero spread zoomed; a little from the hip (it shoots faster than the AWM).
-
-Weapon SS_SKS : SS_Weapon
+class SS_SKS : SS_Weapon
 {
-	Tag "PVO"
-	Weapon.SelectionOrder 1300
-	Weapon.AmmoType "SS_SKSRounds"
-	Weapon.AmmoUse 1
-	Weapon.ZoomFactor 1.6
-	Weapon.ZoomSpread 0.0
-	Weapon.Falloff 40, 90, 0.6
+	Default
+	{
+		Tag "PVO"
+		Weapon.SelectionOrder 1300
+		Weapon.AmmoType "SS_SKSRounds"
+		Weapon.AmmoUse 1
+		Weapon.ZoomFactor 1.6
+		Weapon.ZoomSpread 0.0
+		Weapon.Falloff 40, 90, 0.6
+	}
+
+	action void A_FireSKS()
+	{
+		A_FireBullets(1, 1, -1, 40);
+		A_StartSound("weapons/sks/fire", CHAN_WEAPON, CHANF_OVERLAP);
+		A_WeaponPose(pitch: -3);
+	}
+
 	States
 	{
 		Select:
@@ -24,13 +33,9 @@ Weapon SS_SKS : SS_Weapon
 			Loop
 
 		Fire:
-			SKSFire A 3 { A_FireBullets(1, 1, -1, 40); A_StartSound("weapons/sks/fire", CHAN_WEAPON, CHANF_OVERLAP); A_WeaponRotate(-3, 0, 0); }
-			SKS A 9 A_WeaponRotate(0, 0, 0)
+			SKSFire A 3 A_FireSKS
+			SKS A 9 A_WeaponPose()
 			SKS A 0 A_ReFire
-			Goto Ready
-
-		DryFire:
-			SKS A 8 A_StartSound("weapons/dryfire", CHAN_AUTO)
 			Goto Ready
 
 		Zoom:

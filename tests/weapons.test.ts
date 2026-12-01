@@ -5,7 +5,7 @@ import { ClassInfo, compileClasses, loadDecorate } from "../src/shared/defs/comp
 import { parseDecorate } from "../src/shared/defs/decorate";
 import { parseSndInfo, resolveSound } from "../src/shared/defs/sndinfo";
 import { SimRandom } from "../src/shared/sim/random";
-import { damageScale, DEFAULT_SWITCH_SPEED, KNOWN_WEAPON_ACTIONS, WEAPON_BOTTOM, WEAPON_CONSTANTS, WEAPON_TOP, WeaponEvent, WeaponInput, WeaponUser } from "../src/shared/sim/weapons";
+import { damageScale, DEFAULT_SWITCH_SPEED, KNOWN_WEAPON_ACTIONS, someCall, WEAPON_BOTTOM, WEAPON_CONSTANTS, WEAPON_TOP, WeaponEvent, WeaponInput, WeaponUser } from "../src/shared/sim/weapons";
 
 let classes: Map<string, ClassInfo>;
 
@@ -81,7 +81,8 @@ describe("weapon sim", () =>
 		const user = armed("SS_AWM", "SS_1911");
 		run(user, firing, 1);
 		run(user, idle, 6);
-		expect(user.ready!.clip).toBe(0);
+		// Opening the bolt chambers the next round.
+		expect(user.ready!.clip).toBe(1);
 		user.select("SS_1911");
 		run(user, idle, 10);
 		expect(user.ready!.info.name).toBe("SS_AWM");
@@ -245,7 +246,7 @@ describe("weapon sim", () =>
 
 // A tube-fed pump, for the RRWM features the game's own weapons don't use.
 const PUMP = `
-Weapon Pump
+Actor Pump : Weapon
 {
 	Weapon.AmmoType "Shell"
 	Weapon.AmmoUse 1
@@ -284,12 +285,12 @@ Weapon Pump
 	}
 }
 
-Weapon ManualPump : Pump
+Actor ManualPump : Pump
 {
 	Weapon.ReloadMode RM_MANUAL
 }
 
-Weapon AutoPump : Pump
+Actor AutoPump : Pump
 {
 	Weapon.ReloadMode RM_FULLAUTO
 }
@@ -311,6 +312,243 @@ function pump(name = "Pump", clip = 0, reserve = 10): WeaponUser
 	run(user, idle, RAISE_TICS + 2);
 	return user;
 }
+
+describe("action functions", () =>
+{
+	const SOURCE = `
+Actor Rounds : Ammo {}
+
+class Gun : Weapon
+{
+	Default
+	{
+		Weapon.AmmoType "Rounds"
+		Weapon.AmmoUse 1
+	}
+
+	action void A_Shot(int damage, double spread = 3)
+	{
+		A_FireBullets(spread, spread, -1, damage);
+		A_JumpIf(damage > 50, "Big");
+		A_WeaponOffset(0, 40);
+	}
+
+	action void A_Burst() { A_Shot(10.9); A_Shot(20, 0); }
+
+	States
+	{
+		Select:
+			GUN A 1 A_Raise
+			Wait
+		Deselect:
+			GUN A 1 A_Lower
+			Wait
+		Ready:
+			GUN A 1 A_WeaponReady
+			Loop
+		Fire:
+			GUN A 5 A_Burst
+			GUN A 5 A_Shot(60)
+			GUN A 5 A_WeaponOffset(0, 70)
+			Goto Ready
+		Big:
+			GUN B 5
+			Goto Ready
+	}
+}
+`;
+
+	it("binds arguments and defaults, converts ints, and jumps from inside", () =>
+	{
+		const { classes: guns, warnings } = compileClasses(parseDecorate(SOURCE, "gun.txt").flatMap((item) => (item.type === "class" ? [item.def] : [])), {
+			knownActions: KNOWN_WEAPON_ACTIONS,
+			constants: WEAPON_CONSTANTS,
+		});
+		expect(warnings).toEqual([]);
+		const user = new WeaponUser(new SimRandom(1), guns);
+		user.give("Gun");
+		user.giveAmmo("Rounds", 99);
+		user.select("Gun");
+		run(user, idle, RAISE_TICS + 2);
+		user.events.length = 0;
+
+		const shots = hitscans(run(user, firing, 1));
+		// int damage truncates 10.9; the first takes the default spread, the second passes 0.
+		expect(shots.map((s) => s.bullets[0]!.damage)).toEqual([10, 20]);
+		expect(shots[0]!.bullets[0]!.yaw).not.toBe(0);
+		expect(Math.abs(shots[1]!.bullets[0]!.yaw) + Math.abs(shots[1]!.bullets[0]!.pitch)).toBe(0);
+		expect(user.psprite.y).toBe(40);
+
+		// A_Shot(60) jumps to Big from inside the function, so its A_WeaponOffset never runs.
+		run(user, idle, 5);
+		expect(user.psprite.frame).toBe("B");
+		expect(user.psprite.y).toBe(40);
+	});
+
+	it("ends the WM93's reload in Ready, after AltFire's single barrel too", () =>
+	{
+		const user = armed("SS_IZH43");
+		run(user, { ...idle, altFire: true }, 1);
+		run(user, idle, 15);
+		run(user, reloading, 1);
+		run(user, idle, 60);
+		expect(user.ready!.clip).toBe(2);
+		expect(user.ready!.sequence).toBe("none");
+		// And the next reload is taken.
+		run(user, { ...idle, altFire: true }, 1);
+		run(user, idle, 15);
+		run(user, reloading, 1);
+		run(user, idle, 60);
+		expect(user.ready!.clip).toBe(2);
+	});
+
+	it("does GZDoom's A_OverlayOffset and A_OverlayRotate on the weapon layer only, and ResolveState from a base class", () =>
+	{
+		const source = `
+Actor Base : Weapon
+{
+	States
+	{
+		Fire:
+			GUN A 1 A_OverlayRotate(PSP_WEAPON, 30)
+			GUN A 1 A_OverlayRotate(0, 5, WOF_ADD)
+			GUN A 1 A_OverlayRotate(PSP_FLASH, 90)
+			GUN A 1 A_OverlayOffset(PSP_WEAPON, 4, 40)
+			GUN A 1 A_OverlayOffset(PSP_WEAPON, 2, 0, WOF_ADD | WOF_KEEPY)
+			GUN A 0 ResolveState("Ready")
+			Wait
+	}
+}
+
+Actor Gun : Base
+{
+	States
+	{
+		Select:
+			GUN A 1 A_Raise
+			Wait
+		Ready:
+			GUN B 1 A_WeaponReady
+			Loop
+	}
+}
+`;
+		const { classes: guns, warnings } = compileClasses(parseDecorate(source, "gun.txt").flatMap((item) => (item.type === "class" ? [item.def] : [])), {
+			knownActions: KNOWN_WEAPON_ACTIONS,
+			constants: WEAPON_CONSTANTS,
+		});
+		expect(warnings).toEqual([]);
+		const user = new WeaponUser(new SimRandom(1), guns);
+		user.give("Gun");
+		user.select("Gun");
+		run(user, idle, RAISE_TICS + 2);
+		const seen: number[][] = [];
+		for (const input of [firing, idle, idle, idle])
+		{
+			user.tick(input);
+			seen.push([user.psprite.roll, user.psprite.x, user.psprite.y]);
+		}
+		// Pressing fire enters Fire and runs its first tic, so 30 + 5 shows first. The PSP_FLASH
+		// rotation does nothing; WOF_KEEPY keeps y.
+		expect(seen).toEqual([[35, 0, 32], [35, 0, 32], [35, 4, 40], [35, 6, 40]]);
+		// Then the base class's ResolveState finds the child's Ready.
+		user.tick(idle);
+		expect(user.psprite.frame).toBe("B");
+	});
+
+	it("sets the whole pose with A_WeaponPose, resting what's left out, or adds to it with WOF_ADD", () =>
+	{
+		const source = `
+class Gun : Weapon
+{
+	States
+	{
+		Select:
+			GUN A 1 A_Raise
+			Wait
+		Ready:
+			GUN A 1 A_WeaponReady
+			Loop
+		Fire:
+			GUN A 2 A_WeaponPose(1, 40, 2, 3, 4, 5)
+			GUN A 1 A_WeaponPose(z: -4, roll: 10, flags: WOF_ADD)
+			GUN A 1 A_WeaponPose(pitch: 16)
+			GUN A 1 A_WeaponPose()
+			Goto Ready
+	}
+}
+`;
+		const { classes: guns } = compileClasses(parseDecorate(source, "gun.txt").flatMap((item) => (item.type === "class" ? [item.def] : [])), {
+			knownActions: KNOWN_WEAPON_ACTIONS,
+			constants: WEAPON_CONSTANTS,
+		});
+		const user = new WeaponUser(new SimRandom(1), guns);
+		user.give("Gun");
+		user.select("Gun");
+		run(user, idle, RAISE_TICS + 2);
+		const poses: number[][] = [];
+		for (const input of [firing, idle, idle, idle])
+		{
+			user.tick(input);
+			const { x, y, z, pitch, yaw, roll } = user.psprite;
+			poses.push([x, y, z, pitch, yaw, roll]);
+		}
+		expect(poses).toEqual([
+			[1, 40, 2, 3, 4, 5],
+			[1, 40, -2, 3, 4, 15],
+			[0, 32, 0, 16, 0, 0],
+			[0, 32, 0, 0, 0, 0],
+		]);
+	});
+
+	it("jumps a number of states forward, DECORATE's way", () =>
+	{
+		const source = `
+Actor Gun : Weapon
+{
+	States
+	{
+		Select:
+			GUN A 1 A_Raise
+			Wait
+		Ready:
+			GUN A 1 A_WeaponReady
+			Loop
+		Fire:
+			GUN B 1 A_JumpIf(true, 2)
+			GUN C 1
+			GUN D 2 A_JumpIf(false, -2)
+			GUN E 2 A_Jump(256, 0)
+			Goto Ready
+	}
+}
+`;
+		const { classes: guns } = compileClasses(parseDecorate(source, "gun.txt").flatMap((item) => (item.type === "class" ? [item.def] : [])), {
+			knownActions: KNOWN_WEAPON_ACTIONS,
+			constants: WEAPON_CONSTANTS,
+		});
+		const user = new WeaponUser(new SimRandom(1), guns);
+		user.give("Gun");
+		user.select("Gun");
+		run(user, idle, RAISE_TICS + 2);
+		const frames: string[] = [];
+		for (const input of [firing, idle, idle, idle])
+		{
+			user.tick(input);
+			frames.push(user.psprite.frame);
+		}
+		// B jumps straight past C to D, D's false condition stays, and a 0 jump goes nowhere.
+		expect(frames).toEqual(["D", "E", "E", "A"]);
+	});
+
+	it("fires the FAMAS's three-round burst through its A_FireRound", () =>
+	{
+		const user = armed("SS_FAMAS");
+		const shots = hitscans(run(user, firing, 8));
+		expect(shots.map((s) => s.bullets[0]!.damage)).toEqual([14, 14, 14]);
+		expect(shots[0]!.bullets[0]).toMatchObject({ yaw: 0, pitch: 0 });
+	});
+});
 
 describe("switching", () =>
 {
@@ -482,12 +720,13 @@ describe("sounds", () =>
 		{
 			for (const state of weapon.states)
 			{
-				for (const action of state.actions)
+				someCall(weapon, state.actions, (action) =>
 				{
 					const name = action.args[0];
 					if (action.name.toLowerCase() === "a_startsound" && name?.kind === "string")
 						expect(resolveSound(info, name.value, () => 0), `${weapon.name} plays ${name.value}`).not.toBeNull();
-				}
+					return false;
+				});
 			}
 		}
 	});
@@ -511,7 +750,13 @@ describe("running dry", () =>
 	it("clicks every gun when it's empty and there's nothing to reload from", () =>
 	{
 		for (const name of ROSTER)
-			expect(names(run(emptied(name), firing, 1)), name).toEqual(["weapons/dryfire"]);
+		{
+			const user = emptied(name);
+			expect(names(run(user, firing, 1)), name).toEqual(["weapons/dryfire"]);
+			// And back to Ready afterwards (DryFire can come from SS_Weapon, which has no Ready of its own).
+			run(user, idle, 20);
+			expect(user.psprite.state?.index, name).toBe(user.ready!.info.labels.get("ready"));
+		}
 	});
 
 	it("clicks once when you hold fire through the last round, then waits for a fresh press", () =>

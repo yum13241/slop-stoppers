@@ -1,15 +1,23 @@
-// Parser for our DECORATE dialect. Differences from GZDoom's DECORATE, on purpose:
-//  - sprite names can be any length ("AWMBolt") or all digits ("1911"), "####"/"#" work with or without quotes
-//  - class headers can start with the kind ("Weapon SS_AWM : SS_Weapon"), not only "Actor"
-//  - ZScript conveniences that cost nothing to accept: trailing semicolons, Default { },
-//    States(Weapon), and { A_One(); A_Two(); } action blocks
-import { Expr, parseArgs, parseExpr } from "./expr";
+// Parser for our DECORATE dialect. A class is written one of two ways:
+//  - "Actor X : Parent": DECORATE. Properties and flags straight in the body; ZScript's additions
+//    (Default { }, States(Weapon), action functions, named arguments) are errors.
+//  - "class X : Parent": ZScript's header. The parent is required (UZDoom's default, Object,
+//    isn't an actor). Properties and flags go in Default { }, and action functions
+//    (action void A_Name(int x = 1) { A_One(x); }) and named arguments work. The states are
+//    still DECORATE's: no if, variables or return.
+// In both: sprite names can be any length ("AWMBolt") or all digits ("1911",
+// "####"/"#" with or without quotes), trailing semicolons are optional, and { A_One(); A_Two(); }
+// action blocks work.
+import { Expr, parseArgs, parseCallArgs, parseExpr } from "./expr";
 import { DefsError, isDigitName, Token, TokenStream, tokenize } from "./lexer";
 
 export interface ActionCall
 {
 	name: string;
-	args: Expr[];
+	/** In parameter order once compiled; null where a named argument skipped a parameter (its default applies). */
+	args: (Expr | null)[];
+	/** The names given to args[i] as written (ZScript's "pitch: 16"); compiling puts them in place and clears this. */
+	names?: (string | null)[];
 	line: number;
 }
 
@@ -33,6 +41,24 @@ export type StateItem =
 	| { type: "loop" | "wait" | "stop" | "fail"; line: number }
 	| { type: "goto"; scope: string | null; label: string; offset: number; line: number };
 
+export interface FunctionParam
+{
+	/** As written (int, double, bool, string, statelabel...). int and bool convert what's passed. */
+	type: string;
+	name: string;
+	/** The default value; parameters after one with a default need one too. */
+	fallback: Expr | null;
+	line: number;
+}
+
+export interface FunctionDef
+{
+	name: string;
+	params: FunctionParam[];
+	body: ActionCall[];
+	line: number;
+}
+
 export interface PropertyDef
 {
 	name: string;
@@ -49,23 +75,27 @@ export interface FlagDef
 
 export interface ClassDef
 {
-	kind: string;
+	/** "Actor X" (DECORATE) or "class X" (ZScript). */
+	syntax: "decorate" | "zscript";
 	name: string;
 	parent: string | null;
 	replaces: string | null;
 	properties: PropertyDef[];
 	flags: FlagDef[];
 	states: StateItem[];
+	functions: FunctionDef[];
 	file: string;
 	line: number;
 }
 
 export type DecorateItem = { type: "include"; path: string; line: number; file: string } | { type: "class"; def: ClassDef };
 
-/** Keywords that can open a class definition; the kind picks the default parent. */
-export const CLASS_KINDS = ["actor", "weapon", "ammo", "armor", "health", "powerup", "inventory"] as const;
+/** Kind keywords used as headers ("Weapon X"). Not valid; the error gives the equivalent class header. */
+const OLD_HEADERS = new Set(["weapon", "ammo", "armor", "health", "powerup", "inventory", "playerpawn"]);
 
 const CONTROL_WORDS = new Set(["loop", "wait", "stop", "fail", "goto"]);
+/** ZScript words that can come before a function's return type. All our functions behave as virtual ones. */
+const FUNCTION_MODIFIERS = new Set(["action", "virtual", "override", "private", "protected", "final"]);
 const FRAME_LETTERS = /^[A-Z\[\]\\#]+$/;
 
 export function parseDecorate(source: string, file: string): DecorateItem[]
@@ -85,13 +115,20 @@ export function parseDecorate(source: string, file: string): DecorateItem[]
 			continue;
 		}
 
-		if (token.kind === "ident" && (CLASS_KINDS as readonly string[]).includes(token.text.toLowerCase()))
+		const word = token.kind === "ident" ? token.text.toLowerCase() : "";
+		if (word === "actor" || word === "class")
 		{
 			items.push({ type: "class", def: parseClass(stream) });
 			continue;
 		}
+		if (OLD_HEADERS.has(word) && stream.peek(1).kind === "ident")
+		{
+			const name = stream.peek(1).text;
+			const parent = stream.isPunct(":", 2) ? stream.peek(3).text : token.text;
+			stream.fail(`'${token.text} ${name}' isn't a class header; write 'class ${name} : ${parent}' (or DECORATE's 'Actor ${name} : ${parent}')`);
+		}
 
-		stream.fail(`expected a class definition (${CLASS_KINDS.join(", ")}) but found '${token.text}'`);
+		stream.fail(`expected a class ('class X : Parent', or DECORATE's 'Actor X : Parent') but found '${token.text}'`);
 	}
 
 	return items;
@@ -100,12 +137,17 @@ export function parseDecorate(source: string, file: string): DecorateItem[]
 function parseClass(stream: TokenStream): ClassDef
 {
 	const kindToken = stream.next();
+	const syntax = kindToken.text.toLowerCase() === "class" ? "zscript" : "decorate";
 	const name = stream.expectIdent("a class name").text;
 	let parent: string | null = null;
 	let replaces: string | null = null;
 
 	if (stream.acceptPunct(":"))
 		parent = stream.expectIdent("a parent class name").text;
+	// In UZDoom a class with no parent is an Object (Actor's base, by way of Thinker), not an
+	// actor. Everything here is an actor, so the parent has to be one.
+	else if (syntax === "zscript")
+		stream.fail(`'class ${name}' with no parent would be an Object, not an actor; write 'class ${name} : Actor', ': Weapon', ...`);
 	if (stream.acceptWord("replaces"))
 		replaces = stream.expectIdent("the name of the class to replace").text;
 	// GZDoom allows an editor number after the header; we have no editor numbers, so skip it.
@@ -114,25 +156,39 @@ function parseClass(stream: TokenStream): ClassDef
 	stream.acceptWord("native");
 
 	const def: ClassDef = {
-		kind: kindToken.text.toLowerCase(),
+		syntax,
 		name,
 		parent,
 		replaces,
 		properties: [],
 		flags: [],
 		states: [],
+		functions: [],
 		file: kindToken.file,
 		line: kindToken.line,
 	};
 
 	stream.expectPunct("{");
-	parseClassBody(stream, def, "}");
+	parseClassBody(stream, def, false);
+
+	// Named arguments are ZScript's too; found here so the state parser needn't know which class it's in.
+	if (syntax === "decorate")
+	{
+		for (const item of def.states)
+		{
+			if (item.type === "frames" && item.actions.some((call) => call.names))
+				throw new DefsError(`named arguments are ZScript's; make it 'class ${name} : ${parent ?? "Actor"}', or pass them in order`, def.file, item.line);
+		}
+	}
 	return def;
 }
 
-function parseClassBody(stream: TokenStream, def: ClassDef, closer: string): void
+/** inDefault: inside a ZScript class's Default { }, where only properties and flags go. */
+function parseClassBody(stream: TokenStream, def: ClassDef, inDefault: boolean): void
 {
-	while (!stream.acceptPunct(closer))
+	const zscript = def.syntax === "zscript";
+	const asClass = `make it 'class ${def.name} : ${def.parent ?? "Actor"}'`;
+	while (!stream.acceptPunct("}"))
 	{
 		if (stream.atEnd())
 			stream.fail(`'${def.name}' is missing its closing '}'`);
@@ -142,6 +198,8 @@ function parseClassBody(stream: TokenStream, def: ClassDef, closer: string): voi
 
 		if (stream.isPunct("+") || stream.isPunct("-"))
 		{
+			if (zscript && !inDefault)
+				stream.fail(`in a class, flags go in Default { }`);
 			const sign = stream.next();
 			def.flags.push({ name: parseDottedName(stream), on: sign.text === "+", line: sign.line });
 			continue;
@@ -149,9 +207,14 @@ function parseClassBody(stream: TokenStream, def: ClassDef, closer: string): voi
 
 		if (stream.isWord("states") && (stream.isPunct("{", 1) || stream.isPunct("(", 1)))
 		{
+			if (inDefault)
+				stream.fail("States go after Default { }, not in it");
 			stream.next();
-			if (stream.acceptPunct("("))
+			if (stream.isPunct("("))
 			{
+				if (!zscript)
+					stream.fail(`States(...) is ZScript's; ${asClass}, or write just States`);
+				stream.next();
 				stream.expectIdent("Actor, Weapon, Item or Overlay");
 				stream.expectPunct(")");
 			}
@@ -162,20 +225,91 @@ function parseClassBody(stream: TokenStream, def: ClassDef, closer: string): voi
 
 		if (stream.isWord("default") && stream.isPunct("{", 1))
 		{
+			if (!zscript)
+				stream.fail(`Default { } is ZScript's; in an Actor, properties go straight in its body (or ${asClass})`);
+			if (inDefault)
+				stream.fail("Default { } inside Default { }");
 			stream.next();
 			stream.next();
-			parseClassBody(stream, def, "}");
+			parseClassBody(stream, def, true);
+			continue;
+		}
+
+		if (isFunctionStart(stream))
+		{
+			if (!zscript)
+				stream.fail(`action functions are ZScript's; ${asClass}`);
+			if (inDefault)
+				stream.fail("functions go after Default { }, not in it");
+			def.functions.push(parseFunction(stream));
 			continue;
 		}
 
 		if (stream.peek().kind === "ident")
 		{
+			if (zscript && !inDefault)
+				stream.fail(`in a class, properties go in Default { } ('${stream.peek().text}')`);
 			def.properties.push(parseProperty(stream));
 			continue;
 		}
 
 		stream.fail(`unexpected '${stream.peek().text}' in '${def.name}'`);
 	}
+}
+
+// "action void A_Name(" or "void A_Name(": a modifier, or a type and a name followed by "(".
+// Properties never look like that: "Weapon.Slot Primary", "Tag \"BP3\"".
+function isFunctionStart(stream: TokenStream): boolean
+{
+	const first = stream.peek();
+	if (first.kind !== "ident")
+		return false;
+	if (FUNCTION_MODIFIERS.has(first.text.toLowerCase()))
+		return true;
+	const name = stream.peek(1);
+	return name.kind === "ident" && name.line === first.line && stream.isPunct("(", 2);
+}
+
+function parseFunction(stream: TokenStream): FunctionDef
+{
+	const start = stream.peek();
+	while (FUNCTION_MODIFIERS.has(stream.peek().text.toLowerCase()) && stream.peek().kind === "ident")
+		stream.next();
+	const returns = stream.expectIdent("a return type (void)");
+	if (returns.text.toLowerCase() !== "void")
+		stream.fail(`functions can only be void; '${returns.text}' return values aren't supported`, returns);
+	const name = stream.expectIdent("a function name").text;
+
+	const params: FunctionParam[] = [];
+	stream.expectPunct("(");
+	if (stream.isWord("void") && stream.isPunct(")", 1))
+		stream.next();
+	while (!stream.acceptPunct(")"))
+	{
+		if (params.length > 0)
+			stream.expectPunct(",");
+		const typeToken = stream.expectIdent("a parameter type");
+		let type = typeToken.text.toLowerCase();
+		// class<Actor>
+		if (stream.acceptPunct("<"))
+		{
+			type += `<${stream.expectIdent("a class name").text}>`;
+			stream.expectPunct(">");
+		}
+		const paramName = stream.expectIdent("a parameter name");
+		if (params.some((p) => p.name.toLowerCase() === paramName.text.toLowerCase()))
+			stream.fail(`'${name}' has two parameters called '${paramName.text}'`, paramName);
+		let fallback: Expr | null = null;
+		if (stream.acceptPunct("="))
+			fallback = parseExpr(stream);
+		else if (params.some((p) => p.fallback))
+			stream.fail(`'${paramName.text}' needs a default value, since the parameters before it have one`, paramName);
+		params.push({ type, name: paramName.text, fallback, line: paramName.line });
+	}
+
+	if (!stream.isPunct("{"))
+		stream.fail(`'${name}' needs a body: { A_One(); A_Two(); }`);
+	return { name, params, body: parseActionBlock(stream), line: start.line };
 }
 
 function parseDottedName(stream: TokenStream): string
@@ -366,8 +500,10 @@ function parseActionCall(stream: TokenStream): ActionCall
 	const lower = name.toLowerCase();
 	if (lower === "if" || lower === "return" || lower === "let" || lower === "for" || lower === "while")
 		stream.fail(`'${name}' is ZScript; action blocks only take plain calls like { A_One(); A_Two(); }`, stream.previous());
-	const args = stream.isPunct("(") ? parseArgs(stream) : [];
-	return { name, args, line };
+	if (!stream.isPunct("("))
+		return { name, args: [], line };
+	const { args, names } = parseCallArgs(stream);
+	return names.some((n) => n !== null) ? { name, args, names, line } : { name, args, line };
 }
 
 function parseActionBlock(stream: TokenStream): ActionCall[]

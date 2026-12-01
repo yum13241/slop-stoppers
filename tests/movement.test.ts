@@ -23,7 +23,7 @@ const worldOf = (world: World | Aabb[]) => world instanceof World ? world : Worl
 const ups = (mover: PlayerMover) => mover.horizontalSpeed * UNITS_PER_METER;
 const input = (partial: Partial<MoveInput>): MoveInput => ({ forward: 0, side: 0, jump: false, yaw: 0, ...partial });
 
-function player(name = "SS_Player", world: World | Aabb[] = flat): PlayerMover
+function player(name = "SS_PlayerHybrid", world: World | Aabb[] = flat): PlayerMover
 {
 	const mover = new PlayerMover(moveParams(classes.get(name.toLowerCase())!));
 	mover.tick(input({}), worldOf(world));
@@ -188,6 +188,75 @@ describe("Doom movement", () =>
 		expect(sideways).toBeLessThan(600);
 	});
 
+	it("gives Simple 490 ups with little drift: 90% of top speed, and stopped, within about 0.3 s", () =>
+	{
+		const mover = player("SS_Player");
+		run(mover, input({ forward: 1 }), 11);
+		const early = ups(mover);
+		run(mover, input({ forward: 1 }), 140);
+		// Velocity reads after friction; the distance covered each tic is the speed before it.
+		const steady = ups(mover);
+		expect(early).toBeGreaterThan(0.9 * steady);
+		const before = mover.position.z;
+		run(mover, input({ forward: 1 }), 35);
+		expect((before - mover.position.z) * UNITS_PER_METER).toBeCloseTo(490, -1);
+		expect(mover.movedSpeed * UNITS_PER_METER).toBeCloseTo(490, 0);
+		run(mover, input({}), 11);
+		expect(ups(mover)).toBeLessThan(0.1 * steady);
+	});
+
+	it("isn't faster hopping than running, holding a diagonal or turning while strafing", () =>
+	{
+		for (const name of ["SS_Player", "SS_PlayerDoom"])
+		{
+			const mover = player(name);
+			const cmd = input({ forward: 1, side: 1 });
+			run(mover, cmd, 140);
+			const runSpeed = ups(mover);
+			let start = { ...mover.position };
+			run(mover, cmd, 35);
+			const running = Math.hypot(mover.position.x - start.x, mover.position.z - start.z);
+
+			run(mover, { ...cmd, jump: true }, 70);
+			start = { ...mover.position };
+			let fastest = 0;
+			for (let i = 0; i < 175; i++)
+			{
+				run(mover, { ...cmd, jump: true }, 1);
+				fastest = Math.max(fastest, ups(mover));
+			}
+			const hopping = Math.hypot(mover.position.x - start.x, mover.position.z - start.z) / 5;
+			expect(hopping, name).toBeLessThanOrEqual(running * 1.001);
+			expect(fastest, name).toBeLessThanOrEqual(runSpeed / mover.params.doomFriction * 1.001);
+
+			// Air strafing: strafe and turn toward it every tic.
+			let yaw = 0;
+			fastest = 0;
+			for (let i = 0; i < 175; i++)
+			{
+				yaw -= 0.05;
+				run(mover, input({ side: 1, jump: true, yaw }), 1);
+				fastest = Math.max(fastest, ups(mover));
+			}
+			expect(fastest, name).toBeLessThanOrEqual(runSpeed / mover.params.doomFriction * 1.001);
+		}
+	});
+
+	it("runs no faster diagonally, unless Player.NormalizeMove is 0", () =>
+	{
+		const speeds = (normalize: boolean) =>
+		{
+			const mover = player("SS_Player");
+			mover.params = { ...mover.params, normalizeMove: normalize };
+			run(mover, input({ forward: 1 }), 140);
+			const straight = ups(mover);
+			run(mover, input({ forward: 1, side: 1 }), 140);
+			return ups(mover) / straight;
+		};
+		expect(speeds(true)).toBeCloseTo(1, 5);
+		expect(speeds(false)).toBeCloseTo(Math.SQRT2, 5);
+	});
+
 	it("covers about 16.7 units per tic at full run (583 per second)", () =>
 	{
 		const mover = player("SS_PlayerDoom");
@@ -205,7 +274,7 @@ describe("collision", () =>
 	it("stops at a wall and slides along it", () =>
 	{
 		const wall = box(0, -3, 200, 3, 1);
-		const mover = player("SS_Player", [floor, wall]);
+		const mover = player("SS_PlayerHybrid", [floor, wall]);
 		run(mover, input({ forward: 1, side: 1 }), 70, [floor, wall]);
 		expect(mover.position.z).toBeGreaterThan(wall.max.z);
 		expect(mover.position.x).toBeGreaterThan(2);
@@ -214,12 +283,12 @@ describe("collision", () =>
 	it("walks up a step under 18 units but not a 1 m block", () =>
 	{
 		const step = box(0, -12, 4, 0.25, 20);
-		const mover = player("SS_Player", [floor, step]);
+		const mover = player("SS_PlayerHybrid", [floor, step]);
 		run(mover, input({ forward: 1 }), 20, [floor, step]);
 		expect(mover.position.y).toBeCloseTo(0.25, 2);
 
 		const block = box(0, -12, 4, 1, 20);
-		const blocked = player("SS_Player", [floor, block]);
+		const blocked = player("SS_PlayerHybrid", [floor, block]);
 		run(blocked, input({ forward: 1 }), 35, [floor, block]);
 		expect(blocked.position.y).toBeCloseTo(0, 2);
 		expect(blocked.position.z).toBeGreaterThan(block.max.z);
@@ -232,7 +301,7 @@ describe("collision", () =>
 		const step = box(0, -13, 4, 0.4, 20);
 		const world = World.fromBoxes([floor, step]);
 		const results: Record<string, { lowest: number; y: number }> = {};
-		for (const name of ["SS_Player", "SS_PlayerQW"])
+		for (const name of ["SS_PlayerHybrid", "SS_PlayerQW"])
 		{
 			const mover = player(name, world);
 			mover.position.z = 20;
@@ -247,8 +316,8 @@ describe("collision", () =>
 			}
 			results[name] = { lowest, y: mover.position.y };
 		}
-		expect(results.SS_Player!.y).toBeCloseTo(0.4, 2);
-		expect(results.SS_Player!.lowest).toBeGreaterThan(250);
+		expect(results.SS_PlayerHybrid!.y).toBeCloseTo(0.4, 2);
+		expect(results.SS_PlayerHybrid!.lowest).toBeGreaterThan(250);
 		expect(results.SS_PlayerQW!.lowest).toBeLessThan(50);
 	});
 
@@ -257,7 +326,7 @@ describe("collision", () =>
 		// Edge 4 m ahead: a few tics of run-up, then jump while still running.
 		const platform = box(0, -14, 4, 1.2, 20);
 		const world = World.fromBoxes([floor, platform]);
-		const mover = player("SS_Player", world);
+		const mover = player("SS_PlayerHybrid", world);
 		run(mover, input({ forward: 1 }), 5, world);
 		run(mover, input({ forward: 1, jump: true }), 1, world);
 		run(mover, input({ forward: 1 }), 40, world);

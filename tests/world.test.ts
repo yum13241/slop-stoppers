@@ -44,7 +44,7 @@ function ramp(rise: number, length: number): Brush
 
 function mover(world: World, at: Vec3 = ZERO): PlayerMover
 {
-	const m = new PlayerMover(moveParams(classes.get("ss_player")!));
+	const m = new PlayerMover(moveParams(classes.get("ss_playerhybrid")!));
 	m.position.x = at.x;
 	m.position.y = at.y;
 	m.position.z = at.z;

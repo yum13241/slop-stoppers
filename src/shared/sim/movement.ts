@@ -4,7 +4,9 @@
 // jump-before-friction order from QuakeWorld's pmove.c, id Software, GPL-2.0-or-later). With
 // Player.AirWishCap 30 it's QuakeWorld's strafe-jumping; with 0 it's Quake 3's air control.
 // "doom" follows Doom's: thrust plus multiplicative friction, with GZDoom's air control and the air
-// friction GZDoom derives from it.
+// friction GZDoom derives from it, in GZDoom's order (a tic's thrust and friction go by where it
+// started, on the ground or in the air). Unlike GZDoom, thrust never raises your speed past running
+// speed, so air control only steers and hopping isn't faster than running.
 // Player.AirStepUp works like Quake 3's PM_StepSlideMove in the air: hopping into a step's face lifts
 // you onto it instead of stopping you dead the way QuakeWorld does.
 // Autojump and the hard air-speed cap come from ZMovement, a GZDoom mod by Ivory Duke, who gave
@@ -74,6 +76,11 @@ export interface MoveParams
 	thrust: number;
 	doomFriction: number;
 	airControl: number;
+	/**
+	 * Make moving diagonally no faster than straight. Off, forward and side thrust add up as in
+	 * Doom, so a diagonal is about 1.41 times as fast. Quake movement is always capped at maxSpeed.
+	 */
+	normalizeMove: boolean;
 	// Shared
 	gravity: number;
 	jumpZ: number;
@@ -113,6 +120,7 @@ export function moveParams(info: ClassInfo): MoveParams
 		thrust: meters("thrust", 1.5625),
 		doomFriction: get("doomfriction", 0.90625),
 		airControl: get("aircontrol", 1 / 256),
+		normalizeMove: get("normalizemove", 1) !== 0,
 		gravity: meters("gravity", 800),
 		jumpZ: meters("jumpz", 270),
 		autoJump: get("autojump", 1) !== 0,
@@ -169,6 +177,12 @@ export class PlayerMover
 		this.lastWish = state.lastWish;
 	}
 
+	/**
+	 * How fast the last tick actually moved you across the ground, in meters per second: what a
+	 * speedometer should show. Doom applies friction after the move, so velocity reads lower.
+	 */
+	movedSpeed = 0;
+
 	get horizontalSpeed(): number
 	{
 		return Math.hypot(this.velocity.x, this.velocity.z);
@@ -182,7 +196,7 @@ export class PlayerMover
 		let wishX = forward.x * input.forward + right.x * input.side;
 		let wishZ = forward.z * input.forward + right.z * input.side;
 		const wishLength = Math.hypot(wishX, wishZ);
-		if (wishLength > 0)
+		if (wishLength > 0 && (p.normalizeMove || p.type === "quake"))
 		{
 			wishX /= wishLength;
 			wishZ /= wishLength;
@@ -190,6 +204,10 @@ export class PlayerMover
 		const moving = wishLength > 0;
 
 		this.onGround = this.groundTrace(world) !== null;
+		// Doom movement thrusts and applies friction as if you're where this tic started (GZDoom
+		// moves you sideways before it moves you up or down): a takeoff tic gets ground thrust and
+		// friction, and a landing tic gets air control and air friction.
+		const grounded = this.onGround;
 
 		// Jump before friction (QuakeWorld's order): landing with jump held skips the friction tic,
 		// which is what lets a bunnyhop keep its speed.
@@ -208,7 +226,7 @@ export class PlayerMover
 		if (p.type === "quake")
 			this.quakeMove(wishX, wishZ, moving);
 		else
-			this.doomMove(wishX, wishZ, moving);
+			this.doomMove(wishX, wishZ, moving, grounded);
 
 		if (!this.onGround)
 		{
@@ -226,23 +244,25 @@ export class PlayerMover
 		else
 			this.velocity.y = 0;
 
+		const from = { x: this.position.x, z: this.position.z };
 		this.slideMove(world);
+		this.movedSpeed = Math.hypot(this.position.x - from.x, this.position.z - from.z) / DT;
 
 		if (!this.onGround)
-		{
 			this.velocity.y -= p.gravity * DT / 2;
-			if (p.type === "doom")
-			{
-				// GZDoom: more air control comes with air friction, so air speed levels off.
-				const airFriction = p.airControl <= 1 / 256 ? 1 : 1.0004 - 0.0941 * p.airControl;
-				this.velocity.x *= airFriction;
-				this.velocity.z *= airFriction;
-			}
-		}
+		if (p.type !== "doom")
+			return;
 		// Doom moves with this tic's momentum first and applies friction afterwards (P_XYMovement),
 		// which is why its top speed is thrust / (1 - friction), not a little less.
-		else if (p.type === "doom")
+		if (grounded)
 			this.doomFriction(this.lastWish);
+		else
+		{
+			// GZDoom: more air control comes with air friction, so air speed levels off.
+			const airFriction = p.airControl <= 1 / 256 ? 1 : 1.0004 - 0.0941 * p.airControl;
+			this.velocity.x *= airFriction;
+			this.velocity.z *= airFriction;
+		}
 	}
 
 	private lastWish = false;
@@ -318,16 +338,30 @@ export class PlayerMover
 		this.velocity.z += amount * wishZ;
 	}
 
-	private doomMove(wishX: number, wishZ: number, moving: boolean): void
+	private doomMove(wishX: number, wishZ: number, moving: boolean, grounded: boolean): void
 	{
 		const p = this.params;
 		const v = this.velocity;
 		// P_Thrust: thrust is units per tic added per tic; in the air GZDoom scales it by aircontrol.
-		const thrust = p.thrust * TICRATE * (this.onGround ? 1 : p.airControl);
+		const thrust = p.thrust * TICRATE * (grounded ? 1 : p.airControl);
 		if (moving)
 		{
+			const before = this.horizontalSpeed;
 			v.x += wishX * thrust;
 			v.z += wishZ * thrust;
+			// Thrust never raises your speed past running speed in this direction (what the move uses
+			// at full run, thrust / (1 - friction)), or past what you had if that's faster. Running
+			// reaches it exactly, so this only matters in the air, where air control can steer but
+			// not speed you up, and on a takeoff tic, whose ground thrust would otherwise add to the
+			// speed carried through the air.
+			const run = p.thrust * TICRATE / (1 - p.doomFriction) * Math.hypot(wishX, wishZ);
+			const limit = Math.max(before, run);
+			const after = this.horizontalSpeed;
+			if (after > limit)
+			{
+				v.x *= limit / after;
+				v.z *= limit / after;
+			}
 		}
 		// Friction (FRICTION per tic, and a dead stop below STOPSPEED with no input) runs after the move.
 		this.lastWish = moving;

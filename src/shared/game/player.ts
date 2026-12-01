@@ -11,11 +11,15 @@ import { WEAPON_BOTTOM, WeaponEvent, WeaponUser } from "../sim/weapons";
 export const LOADOUT = ["SS_1911", "SS_AKM", "SS_IZH43", "SS_MP40", "SS_FAMAS", "SS_SKS", "SS_AWM"];
 export const MAX_HEALTH = 100;
 
-/** Every PlayerPawn class in the definitions, the default (SS_Player) first. */
+/** The movement everyone starts with. */
+export const DEFAULT_PLAYER_CLASS = "SS_PlayerHybrid";
+
+/** Every PlayerPawn class in the definitions, the default first. */
 export function playerClasses(classes: ReadonlyMap<string, ClassInfo>): ClassInfo[]
 {
 	const players = [...classes.values()].filter((info) => info.root === "playerpawn" && info.name !== "PlayerPawn");
-	return players.sort((a, b) => (a.name === "SS_Player" ? -1 : b.name === "SS_Player" ? 1 : 0));
+	const isDefault = (info: ClassInfo) => info.name === DEFAULT_PLAYER_CLASS;
+	return players.sort((a, b) => (isDefault(a) ? -1 : isDefault(b) ? 1 : 0));
 }
 
 export class PlayerSim
@@ -53,7 +57,7 @@ export class PlayerSim
 		const previous = this.weapon.ready?.info.name;
 		this.weapon.load({
 			weapons: [], ammo: [], ready: null, pending: null,
-			psprite: { state: null, tics: 0, sprite: "TNT1", frame: "A", x: 0, y: WEAPON_BOTTOM, pitch: 0, yaw: 0, roll: 0 },
+			psprite: { state: null, tics: 0, sprite: "TNT1", frame: "A", x: 0, y: WEAPON_BOTTOM, z: 0, pitch: 0, yaw: 0, roll: 0 },
 			refire: 0, zoomFactor: 1, bob: false, tics: this.weapon.tics, random: this.weapon.random.state,
 			readyFlags: null, switchWindow: false, firingAlt: false, lastAttack: null,
 			input: { fire: false, altFire: false, zoom: false, reload: false },
@@ -130,6 +134,7 @@ export class PlayerSim
 export function predictionMatches(a: PredictedState, b: PredictedState): boolean
 {
 	if (a.alive !== b.alive || a.moveClass !== b.moveClass || a.mover.onGround !== b.mover.onGround
+		|| a.mover.jumpLatched !== b.mover.jumpLatched
 		|| a.heldFromSpawn.fire !== b.heldFromSpawn.fire || a.heldFromSpawn.jump !== b.heldFromSpawn.jump)
 		return false;
 	const close = (u: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }, slack: number) =>

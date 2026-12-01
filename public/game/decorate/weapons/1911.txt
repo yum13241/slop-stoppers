@@ -1,13 +1,20 @@
-// Sidearm everyone carries. About 3 degrees of spread after the first shot.
-
-Weapon SS_1911 : SS_Weapon
+class SS_1911 : SS_Weapon
 {
-	Tag "1984"
-	Weapon.SelectionOrder 1900
-	Weapon.Slot Sidearm
-	Weapon.AmmoType "SS_PistolRounds"
-	Weapon.AmmoUse 1
-	Weapon.Falloff 15, 45, 0.4
+	Default
+	{
+		Tag "1984"
+		Weapon.SelectionOrder 1900
+		Weapon.Slot Sidearm
+		Weapon.AmmoType "SS_PistolRounds"
+		Weapon.AmmoUse 1
+		Weapon.Falloff 15, 45, 0.4
+	}
+
+	action void A_Fire1911()
+	{
+		A_FireBullets(3, 1.5, 1, 16); A_StartSound("weapons/1911/fire", CHAN_WEAPON, CHANF_OVERLAP);
+	}
+
 	States
 	{
 		Select:
@@ -23,15 +30,10 @@ Weapon SS_1911 : SS_Weapon
 			Loop
 
 		Fire:
-			// The slide: back in 2 tics, home in 5 (see modeldef.txt). Still 9 tics a shot.
-			1911Fire A 2 { A_FireBullets(3, 1.5, 1, 16); A_StartSound("weapons/1911/fire", CHAN_WEAPON, CHANF_OVERLAP); }
+			1911Fire A 2 A_Fire1911
 			1911Fire B 5
-			1911Fire C 2
+			1911Fire C 4
 			1911 A 1 A_ReFire
-			Goto Ready
-
-		DryFire:
-			1911 A 8 A_StartSound("weapons/dryfire", CHAN_AUTO)
 			Goto Ready
 	}
 }

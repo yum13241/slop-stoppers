@@ -82,6 +82,33 @@ function parsePrimary(stream: TokenStream): Expr
 	stream.fail(`expected a value but found '${token.text || "end of file"}'`, token);
 }
 
+/**
+ * An action's arguments, "(a, b, name: c)": ZScript's named arguments are allowed here (the
+ * compiler puts them in place, see compile.ts). names[i] is the name given to args[i], if any.
+ */
+export function parseCallArgs(stream: TokenStream): { args: Expr[]; names: (string | null)[] }
+{
+	stream.expectPunct("(");
+	const args: Expr[] = [];
+	const names: (string | null)[] = [];
+	if (stream.acceptPunct(")"))
+		return { args, names };
+	do
+	{
+		let name: string | null = null;
+		if (stream.peek().kind === "ident" && stream.isPunct(":", 1))
+		{
+			name = stream.next().text;
+			stream.next();
+		}
+		names.push(name);
+		args.push(parseExpr(stream));
+	}
+	while (stream.acceptPunct(","));
+	stream.expectPunct(")");
+	return { args, names };
+}
+
 /** Parses "(a, b, c)". The opening paren must be next. */
 export function parseArgs(stream: TokenStream): Expr[]
 {
@@ -91,9 +118,9 @@ export function parseArgs(stream: TokenStream): Expr[]
 		return args;
 	do
 	{
-		// ZScript-style named arguments (lifetime: 5) aren't supported; say so instead of misparsing.
+		// Named arguments (lifetime: 5) only work in actions, where the compiler knows the parameters.
 		if (stream.peek().kind === "ident" && stream.isPunct(":", 1))
-			stream.fail("named arguments aren't supported; pass arguments in order");
+			stream.fail("named arguments only work in action calls, not inside an expression");
 		args.push(parseExpr(stream));
 	}
 	while (stream.acceptPunct(","));
