@@ -790,7 +790,9 @@ export class WeaponUser
 		this.psprite.y = WEAPON_BOTTOM;
 		this.zoomFactor = 1;
 		this.events.push({ type: "zoom", factor: 1 });
-		const next = this.pending;
+		// Doom's P_BringUpWeapon: with nothing pending (the switch was cancelled by picking this
+		// weapon again on the way down), the same weapon comes back up instead of none at all.
+		const next = this.pending ?? this.ready;
 		this.pending = null;
 		this.ready = next;
 		this.psprite.x = 0;

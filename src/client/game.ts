@@ -88,6 +88,7 @@ export async function startGame(): Promise<void>
 	const library = new ModelLibrary();
 	let defs = await loadGameDefs();
 	const viewmodel = new Viewmodel(defs, library);
+	viewmodel.preload(LOADOUT);
 	const sounds = new SoundPlayer(Number(params.get("volume") ?? 0.5));
 	void sounds.setSounds(defs.sounds);
 	if (arena.name === "range")
@@ -491,10 +492,19 @@ export async function startGame(): Promise<void>
 		player.pitch = THREE.MathUtils.clamp(player.pitch - y * sensitivity, -1.5, 1.5);
 	}
 
+	/**
+	 * Number keys. Like Doom, the key of the gun you're holding does nothing while a switch away
+	 * from it is under way: the switch goes ahead. (The wheel can still scroll back to it, which
+	 * brings it back up; see cycleWeapon.)
+	 */
 	function selectWeapon(className: string): void
 	{
-		if (me?.weapon.canSelect(className))
-			selectRequest = className;
+		if (!me?.weapon.canSelect(className))
+			return;
+		const switching = selectRequest !== undefined || me.weapon.pending !== null;
+		if (switching && className.toLowerCase() === me.weapon.ready?.info.name.toLowerCase())
+			return;
+		selectRequest = className;
 	}
 
 	/** The wheel steps over weapons you can't select (empty ones, unless the room allows it). */
@@ -528,6 +538,7 @@ export async function startGame(): Promise<void>
 			defs = await loadGameDefs();
 			library.clear();
 			viewmodel.setDefs(defs);
+			viewmodel.preload(LOADOUT);
 			void sounds.setSounds(defs.sounds);
 			connection.close();
 			me = null;

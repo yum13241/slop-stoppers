@@ -312,6 +312,23 @@ function pump(name = "Pump", clip = 0, reserve = 10): WeaponUser
 	return user;
 }
 
+describe("switching", () =>
+{
+	it("brings the same weapon back up when you pick it again while it's lowering", () =>
+	{
+		const user = armed("SS_SKS", "SS_AWM");
+		user.select("SS_AWM");
+		run(user, idle, 3);
+		expect(user.pending?.info.name).toBe("SS_AWM");
+		// Changed your mind halfway down (the scroll wheel going back).
+		user.select("SS_SKS");
+		run(user, idle, RAISE_TICS * 2 + 4);
+		expect(user.ready?.info.name).toBe("SS_SKS");
+		expect(user.pending).toBeNull();
+		expect(user.psprite.y).toBe(WEAPON_TOP);
+	});
+});
+
 describe("RRWM-style reloading", () =>
 {
 	it("loads a round at a time until full", () =>

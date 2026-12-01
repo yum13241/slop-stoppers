@@ -323,6 +323,19 @@ export class Viewmodel
 			this.anchor.add(slot.holder);
 	}
 
+	/**
+	 * Starts loading every model these weapons use, so the first switch to one doesn't show an
+	 * empty hand for a frame while its model loads.
+	 */
+	preload(classNames: readonly string[]): void
+	{
+		const wanted = new Set(classNames.map((name) => name.toLowerCase()));
+		for (const def of this.defs.models)
+			if (wanted.has(def.className.toLowerCase()))
+				for (const index of def.models.keys())
+					this.slotFor(def, index);
+	}
+
 	private slotFor(def: ModelDef, index: number): Slot | null
 	{
 		const key = `${def.file}:${def.line}:${index}`;
