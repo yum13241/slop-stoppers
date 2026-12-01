@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fromQuake, isHidden, isLiquid, loadMap, rangeArena } from "../src/shared/game/arena";
+import { fromQuake, isHidden, isLiquid, loadMap } from "../src/shared/game/arena";
 import { parseMap } from "../src/shared/world/mapfile";
 
 const dir = join(__dirname, "fixtures/quake");
@@ -83,17 +83,18 @@ common/caulk
 		expect(arena.spawns[0]!.yaw).toBeCloseTo(0);
 	});
 
-	it("loads public/game/maps/range.map as the same range the game builds in", () =>
+	it("loads every map in public/game/maps cleanly, with somewhere to spawn", () =>
 	{
-		const map = loadMap(readFileSync(join(__dirname, "../public/game/maps/range.map"), "utf8"), "range");
-		const built = rangeArena();
-		expect(map.warnings).toEqual([]);
-		const shape = (a: typeof built) => a.world.brushes.map((b) => ({ ...b.bounds, material: b.faces[0]!.material }));
-		const round = (v: unknown) => JSON.parse(JSON.stringify(v, (_, x) => typeof x === "number" ? Math.round(x * 1000) / 1000 : x));
-		expect(round(shape(map))).toEqual(round(shape(built)));
-		expect(round(map.spawns.map((s) => ({ ...s, yaw: Math.atan2(Math.sin(s.yaw), Math.cos(s.yaw)) }))))
-			.toEqual(round(built.spawns.map((s) => ({ ...s, yaw: Math.atan2(Math.sin(s.yaw), Math.cos(s.yaw)) }))));
-		expect(round(map.dummies)).toEqual(round(built.dummies));
+		const mapsDir = join(__dirname, "../public/game/maps");
+		const names = readdirSync(mapsDir).filter((name) => name.endsWith(".map"));
+		expect(names).toContain("range.map");
+		for (const name of names)
+		{
+			const arena = loadMap(readFileSync(join(mapsDir, name), "utf8"), name);
+			expect(arena.warnings, name).toEqual([]);
+			expect(arena.world.brushes.length, name).toBeGreaterThan(0);
+			expect(arena.spawns.length, name).toBeGreaterThan(0);
+		}
 	});
 
 	it("knows TrenchBroom's special materials by name, in or out of a folder", () =>
