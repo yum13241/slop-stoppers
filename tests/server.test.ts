@@ -90,9 +90,10 @@ describe("game server", () =>
 			inputs.push(input(seq, { forward: 1, side: seq % 40 < 20 ? 1 : -1, jump: seq % 30 === 0, yaw: seq * 0.02, fire: seq % 20 < 3, select: seq === 50 ? "SS_AKM" : undefined }));
 
 		const predicted: PredictedState[] = [];
+		const arena = rangeArena();
 		for (const i of inputs)
 		{
-			client.step(sanitizeInput(i), rangeArena().solids);
+			client.step(sanitizeInput(i), arena.world);
 			predicted.push(client.save());
 		}
 		// Sent in pairs, with server tics in between, like a real connection.

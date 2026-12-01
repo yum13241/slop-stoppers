@@ -101,7 +101,7 @@ interface ServerPlayer
 	budget: number;
 	outbox: GameEvent[];
 	/** Where a dummy stands; players spawn at the arena's spawn spots. */
-	home: { x: number; z: number } | null;
+	home: { x: number; y: number; z: number } | null;
 }
 
 export class GameServer
@@ -125,8 +125,8 @@ export class GameServer
 		for (const spot of arena.dummies)
 		{
 			const dummy = this.add(`Dummy ${spot.model.toUpperCase()}`, true);
-			dummy.home = { x: spot.x, z: spot.z };
-			dummy.sim.spawn(spot.x, spot.z, 0);
+			dummy.home = { x: spot.x, y: spot.y, z: spot.z };
+			dummy.sim.spawn(spot.x, spot.y, spot.z, 0);
 		}
 	}
 
@@ -256,7 +256,7 @@ export class GameServer
 		player.life++;
 		if (player.home)
 		{
-			player.sim.spawn(player.home.x, player.home.z, 0);
+			player.sim.spawn(player.home.x, player.home.y, player.home.z, 0);
 			return;
 		}
 		// The spot farthest from everyone alive, so nobody spawns into a fight.
@@ -272,7 +272,7 @@ export class GameServer
 				bestDistance = nearest;
 			}
 		}
-		player.sim.spawn(best.x, best.z, best.yaw);
+		player.sim.spawn(best.x, best.y, best.z, best.yaw);
 		player.spawnYaw = best.yaw;
 	}
 
@@ -302,7 +302,7 @@ export class GameServer
 				this.respawn(player);
 			return;
 		}
-		for (const event of player.sim.step(clean, this.arena.solids))
+		for (const event of player.sim.step(clean, this.arena.world))
 			this.weaponEvent(player, event, viewTick);
 	}
 
@@ -322,7 +322,7 @@ export class GameServer
 	private hitscan(shooter: ServerPlayer, event: Extract<WeaponEvent, { type: "hitscan" }>, viewTick: number): void
 	{
 		const origin = shooter.sim.eye();
-		const results = traceBullets(origin, shooter.sim.yaw, shooter.sim.pitch, event.bullets, event.range, this.arena.solids, this.targetsAt(shooter, viewTick));
+		const results = traceBullets(origin, shooter.sim.yaw, shooter.sim.pitch, event.bullets, event.range, this.arena.world, this.targetsAt(shooter, viewTick));
 		const info = this.classes.get(event.weapon.toLowerCase());
 
 		const points: number[] = [];

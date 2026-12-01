@@ -29,7 +29,8 @@ Unreal Tournament and Quake Champions, which weren't his to give away, so none o
 GPL-2.0-or-later, which can be combined into an AGPL-3.0-or-later project.
 
 - `src/shared/sim/movement.ts`: player movement follows QuakeWorld's `pmove.c` (`PM_Friction`,
-  `PM_Accelerate`, `PM_AirAccelerate`, jumping before friction, the jump "don't pogo" bit).
+  `PM_Accelerate`, `PM_AirAccelerate`, jumping before friction, the jump "don't pogo" bit), and its
+  collision follows `PM_FlyMove`, `PM_GroundMove` and `PM_ClipVelocity`.
 - `src/client/effects.ts`: hit particles follow Quake's `R_RunParticleEffect` (`r_part.c`) and
   `SpawnBlood`/`TraceAttack` (`weapons.qc`).
 
@@ -40,6 +41,16 @@ Both were written from the original code's behavior; Quake's palette and other g
 GPL-2.0-or-later. Idea, written from its behavior: `Player.AirStepUp` steps up ledges while airborne
 and not rising, as `PM_StepSlideMove` does in the air, which is what makes Quake 3-style stair
 jumping keep its momentum.
+
+- `src/shared/world/world.ts`: box traces follow `CM_TraceThroughBrush` (`cm_trace.c`).
+- `src/shared/world/brush.ts`: brush bevels follow q3map's `AddBrushBevels`.
+- `src/shared/sim/movement.ts`: the ground check follows `PM_GroundTrace` (a slope steeper than about
+  45 degrees isn't a floor; moving away from the floor is a jump).
+
+## Quake map sources by id Software
+
+GPL (the 2006 release names no version; see `tests/fixtures/quake/release_readme.txt`). Some of the
+original `.MAP` files are test data in `tests/fixtures/quake/`; they aren't part of the game.
 
 ## Squake (Minecraft mod)
 

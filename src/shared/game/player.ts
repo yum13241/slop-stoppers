@@ -2,7 +2,8 @@
 // for everyone; each client runs it for itself to predict, so both must take exactly the same steps.
 import { ClassInfo } from "../defs/compile";
 import { NetInput, PredictedState, RoomRules } from "../net/protocol";
-import { Aabb, moveParams, MoveParams, PlayerMover } from "../sim/movement";
+import { moveParams, MoveParams, PlayerMover } from "../sim/movement";
+import { World } from "../world/world";
 import { SimRandom } from "../sim/random";
 import { WEAPON_BOTTOM, WeaponEvent, WeaponUser } from "../sim/weapons";
 
@@ -47,7 +48,7 @@ export class PlayerSim
 	}
 
 	/** A fresh life: full loadout, standing still at the spot. Keeps the gun you had out if you still have it. */
-	spawn(x: number, z: number, yaw: number): void
+	spawn(x: number, y: number, z: number, yaw: number): void
 	{
 		const previous = this.weapon.ready?.info.name;
 		this.weapon.load({
@@ -69,7 +70,7 @@ export class PlayerSim
 				this.weapon.giveAmmo(String(ammo), 9999);
 		}
 		this.weapon.select(previous && this.weapon.weapons.has(previous.toLowerCase()) ? previous : LOADOUT[0]!);
-		this.mover.load({ position: { x, y: 0, z }, velocity: { x: 0, y: 0, z: 0 }, onGround: true, jumpLatched: false, lastWish: false });
+		this.mover.load({ position: { x, y, z }, velocity: { x: 0, y: 0, z: 0 }, onGround: true, jumpLatched: false, lastWish: false });
 		this.yaw = yaw;
 		this.pitch = 0;
 		this.alive = true;
@@ -78,7 +79,7 @@ export class PlayerSim
 	}
 
 	/** One tic. Returns what the weapons did (shots, sounds); the caller decides what they hit. */
-	step(input: NetInput, solids: readonly Aabb[]): WeaponEvent[]
+	step(input: NetInput, world: World): WeaponEvent[]
 	{
 		this.yaw = input.yaw;
 		this.pitch = input.pitch;
@@ -94,7 +95,7 @@ export class PlayerSim
 		this.heldFromSpawn = { fire: this.heldFromSpawn.fire && input.fire, jump: this.heldFromSpawn.jump && input.jump };
 		const jump = input.jump && !this.heldFromSpawn.jump;
 		const fire = input.fire && !this.heldFromSpawn.fire;
-		this.mover.tick({ forward: input.forward, side: input.side, jump, yaw: input.yaw }, solids);
+		this.mover.tick({ forward: input.forward, side: input.side, jump, yaw: input.yaw }, world);
 		this.weapon.tick({ fire, altFire: input.alt, zoom: input.zoom, reload: input.reload });
 		return this.weapon.events.splice(0);
 	}

@@ -2,7 +2,7 @@
 // here in the page. Both carry the same JSON, so the offline range exercises the real netcode,
 // and ?lag= gives it a fake round trip for testing prediction.
 import { ClassInfo } from "../shared/defs/compile";
-import { rangeArena } from "../shared/game/arena";
+import { Arena } from "../shared/game/arena";
 import { GameServer } from "../shared/game/server";
 import { ClientMessage, RoomRules, ServerMessage } from "../shared/net/protocol";
 import { TICRATE } from "../shared/sim/weapons";
@@ -65,10 +65,10 @@ export class LoopbackConnection implements Connection
 	private nextTic = performance.now();
 
 	/** lag: fake round trip in milliseconds, half each way. */
-	constructor(classes: ReadonlyMap<string, ClassInfo>, rules: RoomRules, private readonly lag: number)
+	constructor(classes: ReadonlyMap<string, ClassInfo>, arena: Arena, rules: RoomRules, private readonly lag: number)
 	{
 		this.label = lag > 0 ? `offline, ${lag} ms fake lag` : "offline";
-		this.server = new GameServer(classes, rangeArena(), rules);
+		this.server = new GameServer(classes, arena, rules);
 		this.timer = setInterval(() => this.run(), 1000 / TICRATE / 2);
 	}
 

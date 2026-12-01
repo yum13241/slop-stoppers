@@ -1,7 +1,8 @@
-// Hitscan: where each bullet of a shot stops, against the map's boxes and the players' boxes.
+// Hitscan: where each bullet of a shot stops, against the map's brushes and the players' boxes.
 // Shared so the server decides hits and the shooter's client can draw its own wall impacts
 // right away instead of waiting a round trip.
 import { Aabb } from "../sim/movement";
+import { World } from "../world/world";
 
 export type Vec = [number, number, number];
 
@@ -60,23 +61,15 @@ export function rayBox(origin: Vec, dir: Vec, box: Aabb): number
  * Traces one shot. bullets carry their spread in degrees (Doom style: positive yaw turns left,
  * positive pitch looks up), added to the aim. range is meters.
  */
-export function traceBullets(origin: Vec, yaw: number, pitch: number, bullets: readonly { yaw: number; pitch: number }[], range: number, solids: readonly Aabb[], targets: readonly TraceTarget[]): BulletResult[]
+export function traceBullets(origin: Vec, yaw: number, pitch: number, bullets: readonly { yaw: number; pitch: number }[], range: number, world: World, targets: readonly TraceTarget[]): BulletResult[]
 {
 	const toRadians = Math.PI / 180;
 	return bullets.map((bullet) =>
 	{
 		const dir = aimDirection(yaw + bullet.yaw * toRadians, pitch + bullet.pitch * toRadians);
-		let best = range;
-		let hitWorld = false;
-		for (const box of solids)
-		{
-			const t = rayBox(origin, dir, box);
-			if (t < best)
-			{
-				best = t;
-				hitWorld = true;
-			}
-		}
+		const wall = world.traceRay({ x: origin[0], y: origin[1], z: origin[2] }, { x: dir[0], y: dir[1], z: dir[2] }, range);
+		let best = wall.fraction * range;
+		const hitWorld = wall.normal !== null || wall.allSolid;
 		let target: number | null = null;
 		for (const candidate of targets)
 		{

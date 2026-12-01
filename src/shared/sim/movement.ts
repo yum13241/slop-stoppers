@@ -12,14 +12,29 @@
 // The soft/hard caps applied on each jump work like the Minecraft "Squake" mod's: speed past the
 // soft cap is cut on every hop, so strafe-jumping still pays off but can't run away.
 //
+// Collision sweeps the player's box through the map's brushes (see world/world.ts) and slides
+// along what it hits, like QuakeWorld's PM_FlyMove and PM_GroundMove, with Quake 3's ground check.
+//
 // Positions are meters; properties are in Quake/Doom units so they compare directly with those
 // games' numbers (32 units per meter).
 import { ClassInfo } from "../defs/compile";
+import { cross, dot, normalize } from "../world/brush";
+import type { Trace, World } from "../world/world";
 
 export const UNITS_PER_METER = 32;
 const TICRATE = 35;
 const DT = 1 / TICRATE;
 const EPSILON = 1e-4;
+/** How far under your feet still counts as standing on something. */
+const GROUND_PROBE = 0.02;
+/** Quake's MIN_WALK_NORMAL: floors are at most about 45 degrees; steeper slopes are slid down. */
+const MIN_WALK_NORMAL = 0.7;
+/** Quake 3: moving off the floor faster than this (10 units/s) is a jump, not walking up a slope. */
+const JUMP_AWAY_SPEED = 10 / UNITS_PER_METER;
+/** Quake's STOP_EPSILON: velocity components under 0.1 units/s become 0. */
+const STOP_EPSILON = 0.1 / UNITS_PER_METER;
+const MAX_BUMPS = 4;
+const MAX_CLIP_PLANES = 5;
 
 export interface Vec3
 {
@@ -28,7 +43,7 @@ export interface Vec3
 	z: number;
 }
 
-/** Axis-aligned box in meters. The floor is just a big box. */
+/** Axis-aligned box in meters. */
 export interface Aabb
 {
 	min: Vec3;
@@ -159,7 +174,7 @@ export class PlayerMover
 		return Math.hypot(this.velocity.x, this.velocity.z);
 	}
 
-	tick(input: MoveInput, world: readonly Aabb[]): void
+	tick(input: MoveInput, world: World): void
 	{
 		const p = this.params;
 		const forward = { x: -Math.sin(input.yaw), z: -Math.cos(input.yaw) };
@@ -174,7 +189,7 @@ export class PlayerMover
 		}
 		const moving = wishLength > 0;
 
-		this.onGround = this.checkGround(world);
+		this.onGround = this.groundTrace(world) !== null;
 
 		// Jump before friction (QuakeWorld's order): landing with jump held skips the friction tic,
 		// which is what lets a bunnyhop keep its speed.
@@ -318,96 +333,183 @@ export class PlayerMover
 		this.lastWish = moving;
 	}
 
-	// Collision: move one axis at a time against boxes so you slide along walls, with Quake's
-	// step-up (walk up anything up to stepHeight) and step-down (stay glued going down stairs).
-	private slideMove(world: readonly Aabb[]): void
+	private get mins(): Vec3
+	{
+		return { x: -this.params.radius, y: 0, z: -this.params.radius };
+	}
+
+	private get maxs(): Vec3
+	{
+		return { x: this.params.radius, y: this.params.height, z: this.params.radius };
+	}
+
+	private trace(world: World, start: Vec3, end: Vec3): Trace
+	{
+		return world.trace(start, end, this.mins, this.maxs);
+	}
+
+	/**
+	 * Quake 3's PM_GroundTrace: the floor right under you, or null in the air. Too steep a slope
+	 * isn't a floor (you slide down it), and moving away from the floor means you just jumped.
+	 */
+	private groundTrace(world: World): Vec3 | null
+	{
+		const p = this.position;
+		const trace = this.trace(world, p, { x: p.x, y: p.y - GROUND_PROBE, z: p.z });
+		if (trace.allSolid || !trace.normal || trace.normal.y < MIN_WALK_NORMAL)
+			return null;
+		if (this.velocity.y > 0 && dot(this.velocity, trace.normal) > JUMP_AWAY_SPEED)
+			return null;
+		return trace.normal;
+	}
+
+	private slideMove(world: World): void
 	{
 		const p = this.params;
 		const wasOnGround = this.onGround;
-		const dx = this.velocity.x * DT, dz = this.velocity.z * DT;
+		this.stepSlideMove(world, wasOnGround || (p.airStepUp && this.velocity.y <= 0));
 
-		for (const [axis, delta] of [["x", dx], ["z", dz]] as const)
+		let ground = this.groundTrace(world);
+		if (!ground && wasOnGround && this.velocity.y <= 0)
 		{
-			if (delta === 0)
-				continue;
-			const before = this.position[axis];
-			if (this.moveAxis(axis, delta, world))
-				continue;
-			// Blocked: if we're on the ground (or airborne and not rising, with AirStepUp), try again from
-			// stepHeight up, then settle back down.
-			if (wasOnGround || (p.airStepUp && this.velocity.y <= 0))
+			// Step down: walking off a small ledge, or down a slope, keeps you on the ground instead of
+			// a string of tiny falls.
+			const pos = this.position;
+			const trace = this.trace(world, pos, { x: pos.x, y: pos.y - p.stepHeight, z: pos.z });
+			if (!trace.allSolid && trace.normal && trace.normal.y >= MIN_WALK_NORMAL)
 			{
-				const blockedAt = this.position[axis];
-				const startY = this.position.y;
-				this.position[axis] = before;
-				if (this.moveAxis("y", p.stepHeight, world))
-				{
-					this.moveAxis(axis, delta, world);
-					if (Math.abs(this.position[axis] - before) > Math.abs(blockedAt - before) + EPSILON)
-					{
-						this.moveAxis("y", -p.stepHeight, world);
-						continue;
-					}
-				}
-				this.position.y = startY;
-				this.position[axis] = blockedAt;
+				Object.assign(this.position, trace.end);
+				ground = trace.normal;
 			}
-			this.velocity[axis] = 0;
 		}
-
-		const dy = this.velocity.y * DT;
-		if (!this.moveAxis("y", dy, world))
-		{
-			if (this.velocity.y < 0)
-				this.onGround = true;
+		this.onGround = ground !== null;
+		if (this.onGround && this.velocity.y < 0)
 			this.velocity.y = 0;
-		}
-		else if (wasOnGround && this.velocity.y <= 0)
+	}
+
+	/**
+	 * QuakeWorld's PM_GroundMove (Quake 3's PM_StepSlideMove in the air): slide, and if something
+	 * was in the way, also try the same move from stepHeight up, pressed back down onto a floor.
+	 * The one that gets further wins.
+	 */
+	private stepSlideMove(world: World, canStep: boolean): void
+	{
+		const start = { ...this.position };
+		const startVelocity = { ...this.velocity };
+		if (!this.flyMove(world) || !canStep)
+			return;
+		const down = { ...this.position };
+		const downVelocity = { ...this.velocity };
+		const useDown = () =>
 		{
-			// Step down: walking off a small ledge keeps you on the ground instead of a tiny fall.
-			const startY = this.position.y;
-			if (this.moveAxis("y", -p.stepHeight, world))
-				this.position.y = startY;
-			else
-				this.onGround = true;
-		}
+			Object.assign(this.position, down);
+			Object.assign(this.velocity, downVelocity);
+		};
+
+		const up = this.trace(world, start, { x: start.x, y: start.y + this.params.stepHeight, z: start.z });
+		const raised = up.end.y - start.y;
+		if (up.allSolid || raised <= 0)
+			return useDown();
+		Object.assign(this.position, up.end);
+		Object.assign(this.velocity, startVelocity);
+		this.flyMove(world);
+		const pos = this.position;
+		const press = this.trace(world, pos, { x: pos.x, y: pos.y - raised, z: pos.z });
+		if (press.allSolid || !press.normal || press.normal.y < MIN_WALK_NORMAL)
+			return useDown();
+		Object.assign(this.position, press.end);
+		const upDistance = Math.hypot(pos.x - start.x, pos.z - start.z);
+		const downDistance = Math.hypot(down.x - start.x, down.z - start.z);
+		if (upDistance <= downDistance + EPSILON)
+			return useDown();
+		// Landed on the step: lose the speed into it (a fall's, in the air).
+		clipVelocity(this.velocity, press.normal, this.velocity);
 	}
 
-	/** Moves along one axis; returns false (and stops at contact) if something was in the way. */
-	private moveAxis(axis: "x" | "y" | "z", delta: number, world: readonly Aabb[]): boolean
+	/**
+	 * Quake's SV_FlyMove / PM_FlyMove: move along the velocity, and on hitting something, take away
+	 * the part of the velocity going into it and carry on with what's left of the tic. Two surfaces
+	 * at once (a corner) leave only the line where they meet. Returns whether anything was hit.
+	 */
+	private flyMove(world: World): boolean
 	{
-		this.position[axis] += delta;
-		let clear = true;
-		for (const box of world)
+		const v = this.velocity;
+		const primal = { ...v };
+		let original = { ...v };
+		const planes: Vec3[] = [];
+		let timeLeft = DT;
+		let blocked = false;
+		const stop = () =>
 		{
-			if (!this.overlaps(box))
-				continue;
-			clear = false;
-			const p = this.params;
-			if (axis === "y")
-				this.position.y = delta > 0 ? box.min.y - p.height - EPSILON : box.max.y + EPSILON;
-			else
-				this.position[axis] = delta > 0 ? box.min[axis] - p.radius - EPSILON : box.max[axis] + p.radius + EPSILON;
+			v.x = v.y = v.z = 0;
+		};
+		for (let bump = 0; bump < MAX_BUMPS; bump++)
+		{
+			const pos = this.position;
+			const trace = this.trace(world, pos, { x: pos.x + v.x * timeLeft, y: pos.y + v.y * timeLeft, z: pos.z + v.z * timeLeft });
+			if (trace.allSolid)
+			{
+				stop();
+				return true;
+			}
+			if (trace.fraction > 0)
+			{
+				Object.assign(this.position, trace.end);
+				original = { ...v };
+				planes.length = 0;
+			}
+			if (!trace.normal)
+				break;
+			blocked = true;
+			timeLeft -= timeLeft * trace.fraction;
+			if (planes.length >= MAX_CLIP_PLANES)
+			{
+				stop();
+				break;
+			}
+			planes.push(trace.normal);
+
+			// Find a plane whose slide doesn't run into any of the others.
+			let i = 0;
+			for (; i < planes.length; i++)
+			{
+				clipVelocity(original, planes[i]!, v);
+				if (planes.every((other, j) => j === i || dot(v, other) >= 0))
+					break;
+			}
+			if (i === planes.length)
+			{
+				// Along the crease of two planes, or stuck in a corner of three.
+				const crease = planes.length === 2 ? normalize(cross(planes[0]!, planes[1]!)) : null;
+				if (!crease)
+				{
+					stop();
+					break;
+				}
+				const along = dot(crease, v);
+				v.x = crease.x * along;
+				v.y = crease.y * along;
+				v.z = crease.z * along;
+			}
+			// Turned back against where we were going: stop, rather than jitter in a sloped corner.
+			if (dot(v, primal) <= 0)
+			{
+				stop();
+				break;
+			}
 		}
-		return clear;
-	}
-
-	private overlaps(box: Aabb): boolean
-	{
-		const { x, y, z } = this.position;
-		const { radius: r, height: h } = this.params;
-		return x + r > box.min.x && x - r < box.max.x
-			&& y + h > box.min.y && y < box.max.y
-			&& z + r > box.min.z && z - r < box.max.z;
-	}
-
-	private checkGround(world: readonly Aabb[]): boolean
-	{
-		if (this.velocity.y > 0)
-			return false;
-		const { x, y, z } = this.position;
-		const r = this.params.radius;
-		return world.some((box) => x + r > box.min.x && x - r < box.max.x && z + r > box.min.z && z - r < box.max.z
-			&& y >= box.max.y - 0.01 && y <= box.max.y + 0.02);
+		return blocked;
 	}
 }
+
+/** Quake's PM_ClipVelocity (overbounce 1): the velocity minus its part going into the plane. */
+function clipVelocity(velocity: Vec3, normal: Vec3, out: Vec3): void
+{
+	const into = dot(velocity, normal);
+	for (const axis of ["x", "y", "z"] as const)
+	{
+		const value = velocity[axis] - normal[axis] * into;
+		out[axis] = Math.abs(value) < STOP_EPSILON ? 0 : value;
+	}
+}
+

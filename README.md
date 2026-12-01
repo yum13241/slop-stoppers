@@ -24,9 +24,13 @@ npm run dev      # http://localhost:5173
 - `?scale=0.5` renders at half resolution, for weak GPUs.
 - `?volume=0.2` sets the master volume (default 0.5).
 - `?blood=purple` (or B in the range) turns blood purple, for events where red is too much.
+- `?map=dm1` (dev server, offline only) plays a `.map` file from `tests/fixtures/quake/` instead of
+  the range; `?map=/path/to/file.map` loads any `.map` the dev server can see. Untextured: each
+  texture name gets a flat color, sky isn't drawn, liquids are see-through and not solid, and doors
+  are solid walls.
 
 ```sh
-npm test           # parsers, weapon sim, game server
+npm test           # parsers, weapon sim, game server, collision
 npm run typecheck  # client and Worker
 npm run build      # -> dist/
 npm run worker:dev # build, then Worker + room Durable Object locally on :8787 (serves dist/)
@@ -50,7 +54,8 @@ also needs workerd's install script, which npm held back: run `npm install-scrip
 | `src/shared/sim/weapons.ts` | The weapon state machine (runs on the client and the server) |
 | `src/shared/game/` | The game server, a player's simulation step, hitscan tracing, the arena |
 | `src/shared/net/protocol.ts` | Messages between client and room |
-| `src/shared/sim/movement.ts` | Player movement and box collision (Quake or Doom style, from DECORATE) |
+| `src/shared/sim/movement.ts` | Player movement (Quake or Doom style, from DECORATE), sliding along brushes |
+| `src/shared/world/` | Convex brushes, the grid over them and box/ray traces; the `.map` parser |
 | `src/client/` | Game client (prediction, other players, HUD), gallery, viewmodel, models, sound |
 | `src/server/worker.ts` | Worker + `Room` Durable Object, which runs the game server at 35 Hz |
 | `tools/` | Asset converters (FBX to glTF, sound cutting) and their manifest |

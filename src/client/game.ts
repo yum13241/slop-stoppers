@@ -8,11 +8,12 @@
 // else is drawn a few tics in the past, between snapshots (see remotes.ts).
 import * as THREE from "three";
 import { ClassInfo } from "../shared/defs/compile";
-import { rangeArena, Arena } from "../shared/game/arena";
+import { Arena, hidesFaces, isHidden, isLiquid, loadMap, RANGE_MATERIALS, rangeArena } from "../shared/game/arena";
 import { LOADOUT, PlayerSim, playerClasses, predictionMatches, sanitizeInput } from "../shared/game/player";
 import { traceBullets } from "../shared/game/trace";
 import { GameEvent, NetInput, PlayerSnapshot, PredictedState, RoomRules, ServerMessage } from "../shared/net/protocol";
 import { UNITS_PER_METER } from "../shared/sim/movement";
+import { VisibleFace, visibleFaces } from "../shared/world/csg";
 import { TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
 import { SoundPlayer } from "./audio";
 import { GameDefs, loadGameDefs } from "./defs-loader";
@@ -74,7 +75,8 @@ export async function startGame(): Promise<void>
 
 	const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.05, 300);
 	camera.rotation.order = "YXZ";
-	const arena = rangeArena();
+	const room = params.get("room");
+	const arena = await loadArena(params.get("map"), room);
 	buildArena(scene, arena);
 
 	const library = new ModelLibrary();
@@ -82,12 +84,12 @@ export async function startGame(): Promise<void>
 	const viewmodel = new Viewmodel(defs, library);
 	const sounds = new SoundPlayer(Number(params.get("volume") ?? 0.5));
 	void sounds.setSounds(defs.sounds);
-	await placeProps(scene, library);
+	if (arena.name === "range")
+		await placeProps(scene, library);
 
 	const bloodParam = params.get("blood");
 	const effects = new Effects(scene, bloodParam && bloodParam in BLOOD_COLORS ? (bloodParam as BloodColor) : "red");
 	const name = params.get("name") ?? "Player";
-	const room = params.get("room");
 	// Only count when you open the room (or play offline). Offline you get the dummies to shoot at.
 	const requestedRules: RoomRules = {
 		selectEmpty: params.has("selectempty"),
@@ -140,7 +142,7 @@ export async function startGame(): Promise<void>
 
 	function connect(classes: ReadonlyMap<string, ClassInfo>): Connection
 	{
-		const created = room ? new SocketConnection(room) : new LoopbackConnection(classes, requestedRules, Number(params.get("lag") ?? 0));
+		const created = room ? new SocketConnection(room) : new LoopbackConnection(classes, arena, requestedRules, Number(params.get("lag") ?? 0));
 		created.onMessage = (message) => receive(message);
 		created.onClose = (reason) => { status = reason; };
 		created.send({ t: "hello", name, rules: requestedRules });
@@ -227,7 +229,7 @@ export async function startGame(): Promise<void>
 			me.load(snap.you);
 			for (const input of unacked)
 			{
-				me.step(input, arena.solids);
+				me.step(input, arena.world);
 				predicted.set(input.seq, me.save());
 			}
 			me.weapon.entered.length = 0;
@@ -545,7 +547,7 @@ export async function startGame(): Promise<void>
 		selectRequest = undefined;
 
 		eyePrevious.copy(eyeCurrent);
-		const events = me.step(input, arena.solids);
+		const events = me.step(input, arena.world);
 		deadHeight = me.alive ? null : Math.max(DEAD_VIEW_HEIGHT, (deadHeight ?? me.params.viewHeight) - 1 / UNITS_PER_METER);
 		deadTics = me.alive ? 0 : deadTics + 1;
 		if (!me.alive)
@@ -585,7 +587,7 @@ export async function startGame(): Promise<void>
 				// Wall and floor impacts are drawn right away; hits on players wait for the server.
 				const origin = sim.eye();
 				const targets = remotes.drawnBoxes(sim.params.radius, sim.params.height);
-				const results = traceBullets(origin, sim.yaw, sim.pitch, event.bullets, event.range, arena.solids, targets);
+				const results = traceBullets(origin, sim.yaw, sim.pitch, event.bullets, event.range, arena.world, targets);
 				const from = new THREE.Vector3(...origin);
 				hitsSeen += new Set(results.flatMap((r) => (r.target === null ? [] : [r.target]))).size;
 				let first: THREE.Vector3 | null = null;
@@ -716,23 +718,125 @@ function tagOf(classes: ReadonlyMap<string, ClassInfo>, className: string | null
 	return info ? String(info.properties.get("tag")?.[0] ?? info.name) : className;
 }
 
+/**
+ * The arena to play: the firing range, or (dev server only, offline only) ?map=NAME, a .map file
+ * from tests/fixtures/quake, or ?map=/some/path.map for any file the dev server can see.
+ */
+async function loadArena(map: string | null, room: string | null): Promise<Arena>
+{
+	if (!map || !import.meta.env.DEV)
+		return rangeArena();
+	if (room)
+	{
+		console.warn("?map only works offline: rooms play the range");
+		return rangeArena();
+	}
+	const url = map.startsWith("/") ? map : `/tests/fixtures/quake/${map.toUpperCase().replace(/\.MAP$/, "")}.MAP`;
+	const response = await fetch(url);
+	if (!response.ok)
+	{
+		console.warn(`?map: couldn't load ${url} (${response.status}); playing the range`);
+		return rangeArena();
+	}
+	const arena = loadMap(await response.text(), map);
+	for (const warning of arena.warnings)
+		console.warn(`${url}: ${warning}`);
+	return arena;
+}
+
+const RANGE_COLORS: Record<string, number> = {
+	[RANGE_MATERIALS.floor]: 0x7d8f62,
+	[RANGE_MATERIALS.light]: 0xb9b1a0,
+	[RANGE_MATERIALS.dark]: 0x8a8272,
+};
+
+/** A flat color per material until there are textures: the range's own, or a muted one picked by name. */
+function materialColor(material: string): THREE.Color
+{
+	const known = RANGE_COLORS[material];
+	if (known !== undefined)
+		return new THREE.Color(known);
+	const name = material.toLowerCase();
+	if (isLiquid(name))
+		return new THREE.Color(name.includes("lava") ? 0xc8501e : name.includes("slime") ? 0x4f8a2f : 0x3a6ea5);
+	let hash = 2166136261;
+	for (let i = 0; i < name.length; i++)
+		hash = Math.imul(hash ^ name.charCodeAt(i), 16777619) >>> 0;
+	return new THREE.Color().setHSL((hash % 360) / 360, 0.12 + (hash >>> 9) % 20 / 100, 0.38 + (hash >>> 17) % 22 / 100);
+}
+
+/** The visible faces in one mesh, colored per vertex, so a whole map is one draw call. */
+function brushGeometry(faces: readonly VisibleFace[]): THREE.BufferGeometry
+{
+	const positions: number[] = [];
+	const normals: number[] = [];
+	const colors: number[] = [];
+	for (const { face, pieces } of faces)
+	{
+		if (isHidden(face.material))
+			continue;
+		const color = materialColor(face.material);
+		const n = face.plane.normal;
+		for (const points of pieces)
+		{
+			const first = points[0]!;
+			for (let i = 1; i + 1 < points.length; i++)
+			{
+				for (const p of [first, points[i]!, points[i + 1]!])
+				{
+					positions.push(p.x, p.y, p.z);
+					normals.push(n.x, n.y, n.z);
+					colors.push(color.r, color.g, color.b);
+				}
+			}
+		}
+	}
+	const geometry = new THREE.BufferGeometry();
+	geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+	geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+	geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+	return geometry;
+}
+
+/** Meters per side of the square chunks the map is drawn in. */
+const CHUNK = 16;
+
+/** Faces grouped into CHUNK-sized squares (by where each face's center is). */
+function chunked(faces: readonly VisibleFace[]): VisibleFace[][]
+{
+	const chunks = new Map<string, VisibleFace[]>();
+	for (const face of faces)
+	{
+		const points = face.face.points;
+		const x = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+		const z = points.reduce((sum, p) => sum + p.z, 0) / points.length;
+		const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
+		chunks.set(key, [...chunks.get(key) ?? [], face]);
+	}
+	return [...chunks.values()];
+}
+
+/**
+ * The map is drawn in chunks, not one mesh, so three.js skips the ones out of view and draws the
+ * rest nearest first: the depth test then throws away what's hidden behind them before it's
+ * shaded. Drawn as one mesh in no particular order, every wall behind every other wall got shaded,
+ * which made a simple map fill-rate bound on integrated GPUs.
+ */
 function buildArena(scene: THREE.Scene, arena: Arena): void
 {
-	const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0x7d8f62 }));
-	ground.rotation.x = -Math.PI / 2;
-	scene.add(ground);
-	const grid = new THREE.GridHelper(120, 60, 0x55603f, 0x6b7a52);
-	grid.position.y = 0.01;
-	scene.add(grid);
-
-	// Plain boxes, so the map side stays as cheap as possible.
-	const light = new THREE.MeshLambertMaterial({ color: 0xb9b1a0 });
-	const dark = new THREE.MeshLambertMaterial({ color: 0x8a8272 });
-	for (const block of arena.blocks)
+	const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+	for (const faces of chunked(visibleFaces(arena.world, hidesFaces)))
+		scene.add(new THREE.Mesh(brushGeometry(faces), material));
+	if (arena.decor.length > 0)
 	{
-		const mesh = new THREE.Mesh(new THREE.BoxGeometry(block.w, block.h, block.d), block.dark ? dark : light);
-		mesh.position.set(block.x, block.h / 2, block.z);
-		scene.add(mesh);
+		const liquid = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+		scene.add(new THREE.Mesh(brushGeometry(visibleFaces(arena.world, hidesFaces, arena.decor)), liquid));
+	}
+	if (arena.name === "range")
+	{
+		const grid = new THREE.GridHelper(120, 60, 0x55603f, 0x6b7a52);
+		grid.position.y = 0.01;
+		scene.add(grid);
 	}
 }
 

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ClassInfo, compileClasses, loadDecorate } from "../src/shared/defs/compile";
 import { Aabb, MoveInput, moveParams, PlayerMover, UNITS_PER_METER } from "../src/shared/sim/movement";
+import { World } from "../src/shared/world/world";
 
 let classes: Map<string, ClassInfo>;
 
@@ -16,19 +17,22 @@ beforeAll(async () =>
 const floor: Aabb = { min: { x: -500, y: -1, z: -500 }, max: { x: 500, y: 0, z: 500 } };
 const box = (x: number, z: number, w: number, h: number, d: number): Aabb =>
 	({ min: { x: x - w / 2, y: 0, z: z - d / 2 }, max: { x: x + w / 2, y: h, z: z + d / 2 } });
+const flat = World.fromBoxes([floor]);
+const worldOf = (world: World | Aabb[]) => world instanceof World ? world : World.fromBoxes(world);
 
 const ups = (mover: PlayerMover) => mover.horizontalSpeed * UNITS_PER_METER;
 const input = (partial: Partial<MoveInput>): MoveInput => ({ forward: 0, side: 0, jump: false, yaw: 0, ...partial });
 
-function player(name = "SS_Player", world: Aabb[] = [floor]): PlayerMover
+function player(name = "SS_Player", world: World | Aabb[] = flat): PlayerMover
 {
 	const mover = new PlayerMover(moveParams(classes.get(name.toLowerCase())!));
-	mover.tick(input({}), world);
+	mover.tick(input({}), worldOf(world));
 	return mover;
 }
 
-function run(mover: PlayerMover, cmd: MoveInput, tics: number, world: Aabb[] = [floor]): void
+function run(mover: PlayerMover, cmd: MoveInput, tics: number, world: World | Aabb[] = flat): void
 {
+	world = worldOf(world);
 	for (let i = 0; i < tics; i++)
 		mover.tick(cmd, world);
 }
@@ -56,10 +60,10 @@ describe("Quake movement", () =>
 	{
 		const mover = player();
 		let peak = 0;
-		mover.tick(input({ jump: true }), [floor]);
+		mover.tick(input({ jump: true }), flat);
 		for (let i = 0; i < 60; i++)
 		{
-			mover.tick(input({}), [floor]);
+			mover.tick(input({}), flat);
 			peak = Math.max(peak, mover.position.y * UNITS_PER_METER);
 		}
 		expect(peak).toBeGreaterThan(42);
@@ -88,7 +92,7 @@ describe("Quake movement", () =>
 		for (let i = 0; i < tics; i++)
 		{
 			const yaw = Math.atan2(-mover.velocity.x, -mover.velocity.z);
-			mover.tick(input({ side: 1, jump: mover.params.autoJump || i % 2 === 0, yaw }), [floor]);
+			mover.tick(input({ side: 1, jump: mover.params.autoJump || i % 2 === 0, yaw }), flat);
 			check?.();
 			best = Math.max(best, ups(mover));
 		}
@@ -128,7 +132,7 @@ describe("Quake movement", () =>
 	{
 		const mover = player();
 		mover.velocity.x = 600 / UNITS_PER_METER;
-		mover.tick(input({ jump: true }), [floor]);
+		mover.tick(input({ jump: true }), flat);
 		// 448 + (600 - 448) * 0.65 = 546.8
 		expect(ups(mover)).toBeCloseTo(546.8, 0);
 	});
@@ -136,7 +140,7 @@ describe("Quake movement", () =>
 	it("buffers a QuakeWorld jump pressed in the air, and doesn't pogo while jump stays held", () =>
 	{
 		const mover = player("SS_PlayerQW");
-		mover.tick(input({ jump: true }), [floor]);
+		mover.tick(input({ jump: true }), flat);
 		expect(mover.onGround).toBe(false);
 		// Keep holding: land, and stay landed.
 		run(mover, input({ jump: true }), 40);
@@ -146,7 +150,7 @@ describe("Quake movement", () =>
 
 		// Jump, release in the air, press again before landing and hold: jumps on the landing tic.
 		run(mover, input({}), 1);
-		mover.tick(input({ jump: true }), [floor]);
+		mover.tick(input({ jump: true }), flat);
 		run(mover, input({}), 5);
 		// Landing is detected at the end of a tic (like QuakeWorld's PM_CategorizePosition); the
 		// buffered jump must fire on the very next tic, before friction gets a chance to run.
@@ -154,7 +158,7 @@ describe("Quake movement", () =>
 		for (let i = 0; i < 40 && jumpedOn < 0; i++)
 		{
 			const wasOnGround = mover.onGround;
-			mover.tick(input({ jump: true }), [floor]);
+			mover.tick(input({ jump: true }), flat);
 			if (!wasOnGround && mover.onGround)
 				landedOn = i;
 			if (wasOnGround && mover.velocity.y > 0)
@@ -177,7 +181,7 @@ describe("Doom movement", () =>
 	it("steers in the air with sv_aircontrol 0.25, and air friction keeps it from running away", () =>
 	{
 		const mover = player("SS_PlayerDoom");
-		mover.tick(input({ jump: true }), [floor]);
+		mover.tick(input({ jump: true }), flat);
 		run(mover, input({ side: 1 }), 12);
 		const sideways = ups(mover);
 		expect(sideways).toBeGreaterThan(100);
@@ -226,7 +230,7 @@ describe("collision", () =>
 		// A 0.4 m step whose face is at z = -3. Jumping ~6.5 m out at full speed means reaching it
 		// on the way down, with feet below its top: the case QuakeWorld can't step.
 		const step = box(0, -13, 4, 0.4, 20);
-		const world = [floor, step];
+		const world = World.fromBoxes([floor, step]);
 		const results: Record<string, { lowest: number; y: number }> = {};
 		for (const name of ["SS_Player", "SS_PlayerQW"])
 		{
@@ -252,7 +256,7 @@ describe("collision", () =>
 	{
 		// Edge 4 m ahead: a few tics of run-up, then jump while still running.
 		const platform = box(0, -14, 4, 1.2, 20);
-		const world = [floor, platform];
+		const world = World.fromBoxes([floor, platform]);
 		const mover = player("SS_Player", world);
 		run(mover, input({ forward: 1 }), 5, world);
 		run(mover, input({ forward: 1, jump: true }), 1, world);
