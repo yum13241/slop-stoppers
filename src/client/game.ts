@@ -800,29 +800,44 @@ function gpuName(renderer: THREE.WebGLRenderer): string
 }
 
 /**
- * The arena to play: the firing range, or (dev server only, offline only) ?map=NAME, a .map file
- * from tests/fixtures/quake, or ?map=/some/path.map for any file the dev server can see.
+ * The arena to play: the firing range, or (offline only, for now) ?map=NAME: public/game/maps/NAME.map,
+ * or on the dev server one of the Quake maps in tests/fixtures/quake. On the dev server,
+ * ?map=/some/path.map loads any .map it can see.
  */
 async function loadArena(map: string | null, room: string | null): Promise<Arena>
 {
-	if (!map || !import.meta.env.DEV)
+	if (!map)
 		return rangeArena();
 	if (room)
 	{
 		console.warn("?map only works offline: rooms play the range");
 		return rangeArena();
 	}
-	const url = map.startsWith("/") ? map : `/tests/fixtures/quake/${map.toUpperCase().replace(/\.MAP$/, "")}.MAP`;
-	const response = await fetch(url);
-	if (!response.ok)
+	const urls: string[] = [];
+	if (map.startsWith("/"))
 	{
-		console.warn(`?map: couldn't load ${url} (${response.status}); playing the range`);
-		return rangeArena();
+		if (import.meta.env.DEV)
+			urls.push(map);
 	}
-	const arena = loadMap(await response.text(), map);
-	for (const warning of arena.warnings)
-		console.warn(`${url}: ${warning}`);
-	return arena;
+	else if (/^[\w-]+$/.test(map))
+	{
+		urls.push(`/game/maps/${map.toLowerCase()}.map`);
+		if (import.meta.env.DEV)
+			urls.push(`/tests/fixtures/quake/${map.toUpperCase()}.MAP`);
+	}
+	for (const url of urls)
+	{
+		const response = await fetch(url);
+		// The dev server answers unknown paths with the page itself.
+		if (!response.ok || response.headers.get("content-type")?.includes("text/html"))
+			continue;
+		const arena = loadMap(await response.text(), map);
+		for (const warning of arena.warnings)
+			console.warn(`${url}: ${warning}`);
+		return arena;
+	}
+	console.warn(`?map=${map}: no such map (tried ${urls.join(", ") || "nothing"}); playing the range`);
+	return rangeArena();
 }
 
 const RANGE_COLORS: Record<string, number> = {

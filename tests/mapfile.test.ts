@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fromQuake, loadMap } from "../src/shared/game/arena";
+import { fromQuake, isHidden, isLiquid, loadMap, rangeArena } from "../src/shared/game/arena";
 import { parseMap } from "../src/shared/world/mapfile";
 
 const dir = join(__dirname, "fixtures/quake");
@@ -81,6 +81,30 @@ common/caulk
 		// Dropped onto the top of the 16-unit-high block: Quake's angle 90 faces our -z, yaw 0.
 		expect(arena.spawns[0]!.y).toBeCloseTo(0.5, 2);
 		expect(arena.spawns[0]!.yaw).toBeCloseTo(0);
+	});
+
+	it("loads public/game/maps/range.map as the same range the game builds in", () =>
+	{
+		const map = loadMap(readFileSync(join(__dirname, "../public/game/maps/range.map"), "utf8"), "range");
+		const built = rangeArena();
+		expect(map.warnings).toEqual([]);
+		const shape = (a: typeof built) => a.world.brushes.map((b) => ({ ...b.bounds, material: b.faces[0]!.material }));
+		const round = (v: unknown) => JSON.parse(JSON.stringify(v, (_, x) => typeof x === "number" ? Math.round(x * 1000) / 1000 : x));
+		expect(round(shape(map))).toEqual(round(shape(built)));
+		expect(round(map.spawns.map((s) => ({ ...s, yaw: Math.atan2(Math.sin(s.yaw), Math.cos(s.yaw)) }))))
+			.toEqual(round(built.spawns.map((s) => ({ ...s, yaw: Math.atan2(Math.sin(s.yaw), Math.cos(s.yaw)) }))));
+		expect(round(map.dummies)).toEqual(round(built.dummies));
+	});
+
+	it("knows TrenchBroom's special materials by name, in or out of a folder", () =>
+	{
+		for (const name of ["special/clip", "special/sky", "special/trigger", "sky1", "clip", "SPECIAL/SKIP"])
+			expect(isHidden(name), name).toBe(true);
+		for (const name of ["range/floor", "prototype/skyline-wall", "prototype/clip"])
+			expect(isHidden(name), name).toBe(false);
+		expect(isLiquid("liquid/water")).toBe(true);
+		expect(isLiquid("*lava1")).toBe(true);
+		expect(isLiquid("range/floor")).toBe(false);
 	});
 
 	it("turns Quake's axes into ours without mirroring anything", () =>

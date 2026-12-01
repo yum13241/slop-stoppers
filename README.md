@@ -31,10 +31,9 @@ npm run dev      # http://localhost:5173
   WebGL is really using and counts the triangles drawn.
 - `?volume=0.2` sets the master volume (default 0.5).
 - `?blood=purple` (or B in the range) turns blood purple, for events where red is too much.
-- `?map=dm1` (dev server, offline only) plays a `.map` file from `tests/fixtures/quake/` instead of
-  the range; `?map=/path/to/file.map` loads any `.map` the dev server can see. Untextured: each
-  texture name gets a flat color, sky isn't drawn, liquids are see-through and not solid, and doors
-  are solid walls.
+- `?map=NAME` (offline only) plays `public/game/maps/NAME.map` instead of the range (see Maps
+  below). On the dev server it also finds id's Quake maps in `tests/fixtures/quake/` (`?map=dm1`),
+  and `?map=/path/to/file.map` loads any `.map` the dev server can see.
 
 ```sh
 npm test           # parsers, weapon sim, game server, collision
@@ -65,7 +64,30 @@ also needs workerd's install script, which npm held back: run `npm install-scrip
 | `src/shared/world/` | Convex brushes, the grid over them and box/ray traces; the `.map` parser |
 | `src/client/` | Game client (prediction, other players, HUD), gallery, viewmodel, models, sound |
 | `src/server/worker.ts` | Worker + `Room` Durable Object, which runs the game server at 35 Hz |
-| `tools/` | Asset converters (FBX to glTF, sound cutting) and their manifest |
+| `public/game/maps/` | Maps (TrenchBroom `.map` files); `public/game/textures/` holds their materials |
+| `tools/` | Asset converters (FBX to glTF, sound cutting) and their manifest; `trenchbroom/`, the TrenchBroom game config |
+
+## Maps (TrenchBroom)
+
+Maps are `.map` files from [TrenchBroom](https://trenchbroom.github.io/) (2026.2 or newer), in
+`public/game/maps/`. `?map=NAME` plays `public/game/maps/NAME.map` offline; rooms still play the
+range. `range.map` is the firing range, for a start.
+
+1. Link the game config into TrenchBroom's games folder (Windows: `%AppData%\TrenchBroom\games`):
+   `ln -s "$PWD/tools/trenchbroom/SlopStoppers" ~/.TrenchBroom/games/SlopStoppers`
+2. In TrenchBroom's preferences, under Slop Stoppers, set the game path to this repo's `public/game`.
+3. New maps default to the Valve format; save them in `public/game/maps/`.
+
+- Units are Quake's: 32 to a meter, z up. The player is 28 wide and 56 tall, steps up 18 and jumps
+  about 45; Quake's stair and doorway habits carry over.
+- `info_player_deathmatch` is a spawn spot (its angle is where you face), `info_dummy` a practice
+  dummy. Both drop onto the floor below them. Without any `info_player_deathmatch`,
+  `info_player_start` is used.
+- Brushes in `worldspawn` and any `func_` entity are solid (doors and lifts don't move yet);
+  `func_illusionary` is drawn but not solid; `trigger_` brushes are ignored for now.
+- Materials: see `public/game/textures/README.md`. Tool materials live in `special/` (`clip`,
+  `sky` and so on), liquids in `liquid/`. Until there are textures, each material gets a flat color.
+- Keep sightlines short: no wide-open maps with sniper perches.
 
 ## DECORATE dialect
 

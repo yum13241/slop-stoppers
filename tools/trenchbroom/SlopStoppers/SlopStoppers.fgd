@@ -1,0 +1,37 @@
+// Slop Stoppers entities for TrenchBroom. Units are Quake's: 32 to a meter, z up. Brushes in
+// worldspawn and in any func_ entity are solid; trigger_ brushes are ignored for now.
+
+@SolidClass = worldspawn : "World" [
+	message(string) : "Map name"
+]
+
+// The player's box: 14 units out from the origin (radius), 24 below it to the feet, 56 tall,
+// the same as Quake's origin height so Quake habits carry over.
+@baseclass size(-14 -14 -24, 14 14 32) = PlayerBox []
+
+@PointClass base(PlayerBox) color(0 220 0) = info_player_deathmatch : "Spawn spot. Players spawn at the one farthest from everyone alive, dropped onto the floor below it." [
+	angle(integer) : "Facing (degrees; 0 faces east, 90 north)" : 0
+]
+
+@PointClass base(PlayerBox) color(255 140 0) = info_dummy : "Practice dummy (offline, or with the room's dummies rule), dropped onto the floor below it." [
+	model(choices) : "Character" : "a" = [
+		"a" : "A"
+		"b" : "B"
+		"c" : "C"
+		"d" : "D"
+		"e" : "E"
+		"f" : "F"
+		"g" : "G"
+		"h" : "H"
+		"i" : "I"
+		"j" : "J"
+		"k" : "K"
+		"l" : "L"
+		"m" : "M"
+		"n" : "N"
+		"o" : "O"
+		"p" : "P"
+		"q" : "Q"
+		"r" : "R"
+	]
+]
