@@ -7,21 +7,25 @@
 // height and jumping. SS_PlayerHybrid (HybridMove) is the default.
 
 // Simple: Your average movement system. Perfect for more casual rooms.
-// Doom movement with more friction and a lower top speed: friction 0.8 halves your speed every 3
-// tics (Doom's 0.90625 takes 7), so you reach 90% of top speed in about 0.3 s, and thrust 2.8
-// tops out at 14 units per tic (490 per second). Air control 0.25, see SS_PlayerDoom.
+// Doom movement tuned for a snappy, Shell Shockers-like feel (our own numbers, not Shell's):
+//  - friction 0.7 per tic: you reach 90% of top speed in about 0.2 s and stop just as fast
+//  - thrust 2.75: tops out at about 9.2 units per tic (321 per second), HybridMove's run speed
+//  - the air works like the ground: full air control and the same friction, so you can stop or
+//    turn around mid-jump, and jumping never carries extra momentum
+//  - a floaty hop: about 48 units high (most of your height) and 0.62 s in the air
 // NormalizeMove makes running diagonally no faster than running straight; 0 lets forward and side
 // thrust add up as in Doom.
 Actor SS_Player : PlayerPawn
 {
 	Tag "Simple"
 	Player.MoveType "Doom"
-	Player.Thrust 2.8
-	Player.DoomFriction 0.8
-	Player.AirControl 0.25
+	Player.Thrust 2.75
+	Player.DoomFriction 0.7
+	Player.AirControl 1
+	Player.DoomAirFriction 0.7
 	Player.NormalizeMove 1
-	Player.Gravity 1225
-	Player.JumpZ 280
+	Player.Gravity 1000
+	Player.JumpZ 310
 	Player.AutoJump 1
 	Player.JumpAccel 1
 	Player.AirStepUp 0
@@ -37,13 +41,24 @@ Actor SS_Player : PlayerPawn
 // Doom (with air control): thrust plus 0.90625 friction per tic, so you run at about 16.7 units
 // per tic (583 per second). Doom had no air control at all, and GZDoom's default sv_aircontrol is
 // 1/256, just enough to jump onto a ledge you're standing next to. This uses 0.25 (Skulltag's
-// default amount of air control) with GZDoom's air friction for that value. In every Doom-style
-// class, air control steers but never raises your speed past running speed.
+// default amount of air control) with GZDoom's air friction for that value (DoomAirFriction 0).
+// Gravity is GZDoom's, 1 unit per tic per tic. GZDoom's JumpZ is 8 units per tic, but it moves
+// you before applying gravity, so a jump climbs 8+7+...+1 = 36 units; JumpZ 297 gives the same 36
+// (and the same ~0.49 s in the air) on our smooth arc. GZDoom also steps up 24 units in mid-air,
+// so you can jump onto a ledge about 60 units high; StepHeight 24 and AirStepUp do the same here
+// (ours only steps up once you've stopped rising, like Quake 3). In every Doom-style class, air
+// control steers but never raises your speed past running speed.
 Actor SS_PlayerDoom : SS_Player
 {
 	Tag "Doom"
 	Player.Thrust 1.5625
 	Player.DoomFriction 0.90625
+	Player.AirControl 0.25
+	Player.DoomAirFriction 0
+	Player.Gravity 1225
+	Player.JumpZ 297
+	Player.StepHeight 24
+	Player.AirStepUp 1
 	Player.NormalizeMove 0 // Doom didn't normalize
 }
 

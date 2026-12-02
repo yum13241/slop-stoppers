@@ -274,8 +274,8 @@ movement with `Player.*` properties, in Quake units (32 per meter) per second:
 |---|---|
 | `SS_PlayerHybrid` (default) | **HybridMove**: QuakeWorld, plus hold-to-bunnyhop, Quake 3-style stair jumping, and Squake-style speed caps |
 | `SS_PlayerQW` | Plain QuakeWorld: no autojump (jumps buffer like QW's), no caps, no air step-up |
-| `SS_Player` | **Simple**, the parent of the others: Doom movement with friction 0.8 and thrust 2.8, so little drift and a 490 ups top speed |
-| `SS_PlayerDoom` | Doom: `Player.Thrust` plus `Player.DoomFriction` per tic, and air control 0.25 with GZDoom's matching air friction (GZDoom's default `sv_aircontrol` is 1/256; Doom had none) |
+| `SS_Player` | **Simple**, the parent of the others: snappy Doom movement (friction 0.7, thrust 2.75, 321 ups top speed) where the air works like the ground (`Player.AirControl 1`, `Player.DoomAirFriction 0.7`), with a floaty 48-unit hop |
+| `SS_PlayerDoom` | Doom: `Player.Thrust` plus `Player.DoomFriction` per tic, and air control 0.25 with GZDoom's matching air friction (`Player.DoomAirFriction 0`; GZDoom's default `sv_aircontrol` is 1/256, Doom had none). Jumps like GZDoom: 36 units high, and a 24-unit mid-air step-up reaches ledges about 60 units high |
 
 These classes are presets; every `Player.*` number is meant to become a slider in the host menu.
 

@@ -188,10 +188,10 @@ describe("Doom movement", () =>
 		expect(sideways).toBeLessThan(600);
 	});
 
-	it("gives Simple 490 ups with little drift: 90% of top speed, and stopped, within about 0.3 s", () =>
+	it("gives Simple 321 ups with little drift: 90% of top speed, and stopped, within about 0.2 s", () =>
 	{
 		const mover = player("SS_Player");
-		run(mover, input({ forward: 1 }), 11);
+		run(mover, input({ forward: 1 }), 7);
 		const early = ups(mover);
 		run(mover, input({ forward: 1 }), 140);
 		// Velocity reads after friction; the distance covered each tic is the speed before it.
@@ -199,10 +199,44 @@ describe("Doom movement", () =>
 		expect(early).toBeGreaterThan(0.9 * steady);
 		const before = mover.position.z;
 		run(mover, input({ forward: 1 }), 35);
-		expect((before - mover.position.z) * UNITS_PER_METER).toBeCloseTo(490, -1);
-		expect(mover.movedSpeed * UNITS_PER_METER).toBeCloseTo(490, 0);
-		run(mover, input({}), 11);
+		expect((before - mover.position.z) * UNITS_PER_METER).toBeCloseTo(321, -1);
+		expect(mover.movedSpeed * UNITS_PER_METER).toBeCloseTo(321, 0);
+		run(mover, input({}), 7);
 		expect(ups(mover)).toBeLessThan(0.1 * steady);
+	});
+
+	it("gives Simple the same control in the air as on the ground", () =>
+	{
+		// Running forward, jump and pull back: Simple stops about as fast as it would on the ground.
+		const mover = player("SS_Player");
+		run(mover, input({ forward: 1 }), 140);
+		mover.tick(input({ forward: 1, jump: true }), flat);
+		run(mover, input({ forward: -1 }), 7);
+		expect(mover.onGround).toBe(false);
+		expect(mover.velocity.z).toBeGreaterThan(0); // moving backward now
+
+		// Doom keeps most of its momentum through the same jump.
+		const doom = player("SS_PlayerDoom");
+		run(doom, input({ forward: 1 }), 140);
+		doom.tick(input({ forward: 1, jump: true }), flat);
+		run(doom, input({ forward: -1 }), 7);
+		expect(doom.velocity.z).toBeLessThan(0); // still moving forward
+	});
+
+	it("gives Simple a floaty hop: about 48 units high and 0.62 s in the air", () =>
+	{
+		const mover = player("SS_Player");
+		mover.tick(input({ jump: true }), flat);
+		let peak = 0, tics = 1;
+		while (!mover.onGround && tics < 100)
+		{
+			mover.tick(input({}), flat);
+			peak = Math.max(peak, mover.position.y);
+			tics++;
+		}
+		expect(peak * UNITS_PER_METER).toBeGreaterThan(44);
+		expect(peak * UNITS_PER_METER).toBeLessThan(49);
+		expect(tics / 35).toBeCloseTo(0.62, 1);
 	});
 
 	it("isn't faster hopping than running, holding a diagonal or turning while strafing", () =>
@@ -255,6 +289,37 @@ describe("Doom movement", () =>
 		};
 		expect(speeds(true)).toBeCloseTo(1, 5);
 		expect(speeds(false)).toBeCloseTo(Math.SQRT2, 5);
+	});
+
+	it("jumps onto a ledge about 60 units high, like GZDoom (36-unit jump + 24-unit step)", () =>
+	{
+		const reaches = (height: number) =>
+		{
+			const ledge = box(0, -22, 8, height / UNITS_PER_METER, 40);
+			const world = World.fromBoxes([floor, ledge]);
+			const mover = player("SS_PlayerDoom", world);
+			// Stand right in front of the ledge, then jump into it.
+			mover.position.z = ledge.max.z + mover.params.radius + 0.05;
+			mover.tick(input({ forward: 1, jump: true }), world);
+			run(mover, input({ forward: 1 }), 40, world);
+			return mover.position.y * UNITS_PER_METER > height - 0.5;
+		};
+		expect(reaches(58)).toBe(true);
+		expect(reaches(62)).toBe(false);
+	});
+
+	it("jumps 36 units high, like GZDoom's JumpZ 8", () =>
+	{
+		const mover = player("SS_PlayerDoom");
+		mover.tick(input({ jump: true }), flat);
+		let peak = 0;
+		for (let i = 0; i < 40; i++)
+		{
+			mover.tick(input({}), flat);
+			peak = Math.max(peak, mover.position.y);
+		}
+		expect(peak * UNITS_PER_METER).toBeGreaterThan(35);
+		expect(peak * UNITS_PER_METER).toBeLessThan(36.5);
 	});
 
 	it("covers about 16.7 units per tic at full run (583 per second)", () =>

@@ -77,6 +77,11 @@ export interface MoveParams
 	doomFriction: number;
 	airControl: number;
 	/**
+	 * Doom movement's friction per tic in the air. 0 (the default) uses GZDoom's, which comes from
+	 * airControl: none at 1/256, more as air control goes up.
+	 */
+	doomAirFriction: number;
+	/**
 	 * Make moving diagonally no faster than straight. Off, forward and side thrust add up as in
 	 * Doom, so a diagonal is about 1.41 times as fast. Quake movement is always capped at maxSpeed.
 	 */
@@ -120,6 +125,7 @@ export function moveParams(info: ClassInfo): MoveParams
 		thrust: meters("thrust", 1.5625),
 		doomFriction: get("doomfriction", 0.90625),
 		airControl: get("aircontrol", 1 / 256),
+		doomAirFriction: get("doomairfriction", 0),
 		normalizeMove: get("normalizemove", 1) !== 0,
 		gravity: meters("gravity", 800),
 		jumpZ: meters("jumpz", 270),
@@ -259,7 +265,8 @@ export class PlayerMover
 		else
 		{
 			// GZDoom: more air control comes with air friction, so air speed levels off.
-			const airFriction = p.airControl <= 1 / 256 ? 1 : 1.0004 - 0.0941 * p.airControl;
+			const airFriction = p.doomAirFriction > 0 ? p.doomAirFriction
+				: p.airControl <= 1 / 256 ? 1 : 1.0004 - 0.0941 * p.airControl;
 			this.velocity.x *= airFriction;
 			this.velocity.z *= airFriction;
 		}
