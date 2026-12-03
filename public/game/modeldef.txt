@@ -133,3 +133,60 @@ Model SS_SKS
 	// Only the shell-eject part of the clip (it starts at tic 17), sped up for a 12-tic semi-auto.
 	Frame SKSFire A 0 "FireWBullet" 17 Speed 4
 }
+
+// Items, until they get models of their own: Kenney's crates, tinted through their one material
+// ("colormap", a texture the color multiplies). Offsets are meters from the item's bottom center.
+
+Model SS_AmmoBox
+{
+	Path "models/pickups"
+	Model 0 "crate.glb"
+	Scale 0.6 0.6 0.6
+	Frame AMBX A 0 ""
+}
+
+Model SS_HealthSmall
+{
+	Path "models/pickups"
+	Model 0 "crate.glb"
+	Scale 0.5 0.5 0.5
+	Material "colormap" Color "FF6A6A"
+	Frame HPSM A 0 ""
+}
+
+Model SS_HealthLarge
+{
+	Path "models/pickups"
+	Model 0 "crate-medium.glb"
+	Scale 0.6 0.6 0.6
+	Material "colormap" Color "FF6A6A"
+	Frame HPLG A 0 ""
+}
+
+Model SS_Overheal
+{
+	Path "models/pickups"
+	Model 0 "crate.glb"
+	Scale 0.6 0.6 0.6
+	Material "colormap" Color "7FB8FF"
+	ROTATING
+	Frame OVHL A 0 ""
+}
+
+Model SS_ArmorLight
+{
+	Path "models/pickups"
+	Model 0 "crate-wide.glb"
+	Scale 0.6 0.6 0.6
+	Material "colormap" Color "7FE07F"
+	Frame ARLT A 0 ""
+}
+
+Model SS_ArmorHeavy
+{
+	Path "models/pickups"
+	Model 0 "crate-wide.glb"
+	Scale 0.6 0.6 0.6
+	Material "colormap" Color "6F7FFF"
+	Frame ARHV A 0 ""
+}

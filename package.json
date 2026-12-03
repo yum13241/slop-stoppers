@@ -12,6 +12,7 @@
 		"assets": "node tools/convert-assets.mjs && node tools/convert-sounds.mjs",
 		"assets:sounds": "node tools/convert-sounds.mjs",
 		"assets:textures": "node tools/convert-assets.mjs textures",
+		"fgd": "node tools/fgd.mjs",
 		"worker:dev": "vite build && wrangler dev",
 		"worker:watch": "vite build --watch"
 	},

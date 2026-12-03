@@ -1,6 +1,54 @@
+import { join, relative, sep } from "node:path";
+import { runnerImport, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
+/**
+ * Keeps TrenchBroom's Actors.fgd up to date (tools/make-fgd.ts): on start (dev server and build)
+ * and whenever a DECORATE, MAPINFO or MODELDEF file changes while the dev server runs. A file with
+ * a mistake leaves the old one alone. The game's code is loaded through Vite's module runner, not
+ * imported here, so this config stays plain enough for Vite's native config loader.
+ */
+function actorsFgdPlugin(): Plugin
+{
+	let root = process.cwd();
+	const update = async () =>
+	{
+		try
+		{
+			const { module } = await runnerImport<typeof import("./tools/make-fgd")>(join(root, "tools/make-fgd.ts"), { configFile: false, logLevel: "error" });
+			if (await module.writeActorsFgd(root))
+				console.log("[fgd] wrote tools/trenchbroom/SlopStoppers/Actors.fgd");
+		}
+		catch (error)
+		{
+			console.warn(`[fgd] Actors.fgd not updated: ${(error as Error).message}`);
+		}
+	};
+	const watched = (file: string) =>
+	{
+		const path = relative(join(root, "public/game"), file).split(sep).join("/");
+		return path.startsWith("decorate") || path === "modeldef.txt" || path.startsWith("mapinfo");
+	};
+	return {
+		name: "actors-fgd",
+		configResolved(config)
+		{
+			root = config.root;
+		},
+		async buildStart()
+		{
+			await update();
+		},
+		configureServer(server)
+		{
+			for (const event of ["add", "change", "unlink"] as const)
+				server.watcher.on(event, (file) => { if (watched(file)) void update(); });
+		},
+	};
+}
+
 export default defineConfig({
+	plugins: [actorsFgdPlugin()],
 	build: {
 		// Conservative syntax, so older browsers on low-end machines still run it.
 		target: "es2020",

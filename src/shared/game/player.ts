@@ -8,7 +8,8 @@ import { WEAPON_BOTTOM, WeaponEvent, WeaponUser } from "../sim/weapons";
 import { GameData } from "./gamedata";
 import { weaponSlots, WeaponSlots } from "./slots";
 
-export const MAX_HEALTH = 100;
+/** GZDoom's default Player.MaxHealth. */
+const DEFAULT_MAX_HEALTH = 100;
 
 export class PlayerSim
 {
@@ -37,6 +38,13 @@ export class PlayerSim
 	get params(): MoveParams
 	{
 		return this.mover.params;
+	}
+
+	/** Player.MaxHealth of the class you're playing: what you spawn with and what health items fill to. */
+	get maxHealth(): number
+	{
+		const value = Number(this.game.playerClasses[this.moveClass]?.properties.get("player.maxhealth")?.[0] ?? DEFAULT_MAX_HEALTH);
+		return Number.isFinite(value) && value > 0 ? value : DEFAULT_MAX_HEALTH;
 	}
 
 	private readonly slotCache = new Map<number, WeaponSlots>();

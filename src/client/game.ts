@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { ClassInfo } from "../shared/defs/compile";
 import { Arena, hidesFaces, isHidden, isLiquid, loadMap, RANGE_MATERIALS } from "../shared/game/arena";
 import { defaultMap, findMap, GameData, mapPath, startingWeapons } from "../shared/game/gamedata";
+import { mapItems } from "../shared/game/items";
 import { PlayerSim, predictionMatches, sanitizeInput } from "../shared/game/player";
 import { cycleWeapon as nextWeapon, pickWeapon } from "../shared/game/slots";
 import { traceBullets } from "../shared/game/trace";
@@ -20,6 +21,7 @@ import { TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
 import { SoundPlayer } from "./audio";
 import { GameDefs, loadGameDefs, readGameFile } from "./defs-loader";
 import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
+import { ItemsView } from "./items";
 import { ModelLibrary } from "./models";
 import { PerfGraph } from "./perf";
 import { Connection, joinRoom, LoopbackConnection, RoomJoin } from "./net";
@@ -105,10 +107,18 @@ export async function startGame(): Promise<void>
 	const library = new ModelLibrary();
 	const viewmodel = new Viewmodel(defs, library);
 	viewmodel.preload(startingWeapons(defs));
+	/** The map's items, numbered as the server numbers them. */
+	const placeItems = () =>
+	{
+		const warnings: string[] = [];
+		const view = new ItemsView(scene, library, defs, mapItems(arena, defs.classes, warnings));
+		for (const warning of warnings)
+			console.warn(`${arena.name}.map: ${warning}`);
+		return view;
+	};
+	let itemsView = placeItems();
 	const sounds = new SoundPlayer(Number(params.get("volume") ?? 0.5));
 	void sounds.setSounds(defs.sounds);
-	if (arena.name === "range")
-		await placeProps(scene, library);
 
 	const bloodParam = params.get("blood");
 	const effects = new Effects(scene, arena.world, bloodParam && bloodParam in BLOOD_COLORS ? (bloodParam as BloodColor) : "red");
@@ -120,6 +130,7 @@ export async function startGame(): Promise<void>
 	let myId = -1;
 	let started = false;
 	let health = 100;
+	let armor = 0;
 	let myLife = 0;
 	let nextSeq = 0;
 	/** Sent but not yet acked: replayed after a correction. */
@@ -229,6 +240,8 @@ export async function startGame(): Promise<void>
 		remotes.push(snap.tick, snap.players);
 		scoreboard = snap.players;
 		health = snap.you.health;
+		armor = snap.you.armor;
+		itemsView.setTaken(snap.taken);
 		for (const event of snap.events)
 			gameEvent(event);
 
@@ -253,8 +266,9 @@ export async function startGame(): Promise<void>
 		{
 			// The server disagrees (a hit we couldn't predict, a dropped input, a respawn): take its
 			// word and replay what it hasn't seen. Effects of the replay were already shown.
-			// Dying and respawning are the server's call, not a misprediction; anything else counts.
-			if (guess && guess.alive === snap.you.alive)
+			// Dying, respawning and picking things up are the server's call, not a misprediction;
+			// anything else counts.
+			if (guess && guess.alive === snap.you.alive && !snap.events.some((event) => event.e === "pickup"))
 			{
 				corrections++;
 				lastMismatch = { ack: snap.ack, predicted: guess, server: snap.you };
@@ -350,6 +364,18 @@ export async function startGame(): Promise<void>
 				}
 				if (event.victim === myId)
 					hurtOverlay.style.opacity = String(Math.min(0.6, 0.15 + event.damage / 150));
+				break;
+			}
+			case "pickup":
+			{
+				const item = itemsView.items[event.item];
+				if (!item)
+					break;
+				const message = item.info.properties.get("inventory.pickupmessage")?.[0];
+				killfeed.push({ text: message !== undefined ? String(message) : `picked up ${tagOf(defs.classes, item.info.name)}`, until: now + KILLFEED_SECONDS });
+				const sound = item.info.properties.get("inventory.pickupsound")?.[0];
+				if (sound !== undefined)
+					sounds.play(String(sound));
 				break;
 			}
 			case "kill":
@@ -565,6 +591,8 @@ export async function startGame(): Promise<void>
 			viewmodel.setDefs(defs);
 			viewmodel.preload(startingWeapons(defs));
 			void sounds.setSounds(defs.sounds);
+			itemsView.dispose();
+			itemsView = placeItems();
 			connection.close();
 			me = null;
 			started = false;
@@ -766,6 +794,7 @@ export async function startGame(): Promise<void>
 
 		remotes.update(renderTick(), dt, new THREE.Color(effects.bloodHex));
 		effects.update(dt);
+		itemsView.update(dt);
 		const hurt = Number(hurtOverlay.style.opacity || 0);
 		if (hurt > 0)
 			hurtOverlay.style.opacity = String(Math.max(0, hurt - dt * 1.5));
@@ -805,7 +834,7 @@ export async function startGame(): Promise<void>
 		const mine = scoreboard.find((p) => p.id === myId);
 		const lines = [
 			net,
-			`${sim.alive ? `health ${health}` : deadTics >= RESPAWN_PROMPT_TICS ? "you died: fire or jump to respawn" : "you died"}   frags ${mine?.frags ?? 0}   deaths ${mine?.deaths ?? 0}`,
+			`${sim.alive ? `health ${health}   armor ${armor}` : deadTics >= RESPAWN_PROMPT_TICS ? "you died: fire or jump to respawn" : "you died"}   frags ${mine?.frags ?? 0}   deaths ${mine?.deaths ?? 0}`,
 			`${tagOf(defs.classes, user.ready?.info.name ?? null)}${user.pending ? ` -> ${tagOf(defs.classes, user.pending.info.name)}` : ""}   ${ammoText(user)}   zoom ${user.zoomFactor.toFixed(1)}x`,
 			`${tagOf(defs.classes, defs.playerClasses[sim.moveClass]?.name ?? null)} movement   ${Math.round(sim.mover.movedSpeed * UNITS_PER_METER)} ups${sim.mover.onGround ? "" : "   (air)"}   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
 			"",
@@ -993,20 +1022,6 @@ function buildArena(scene: THREE.Scene, arena: Arena): void
 		grid.position.y = 0.01;
 		scene.add(grid);
 	}
-}
-
-async function placeProps(scene: THREE.Scene, library: ModelLibrary): Promise<void>
-{
-	for (const [x, z] of [[-4, 2], [4.5, 1], [8, -12]])
-	{
-		const crate = await library.instantiate("/game/models/pickups/crate.glb");
-		crate.root.position.set(x!, 0, z!);
-		crate.root.scale.setScalar(1.2);
-		scene.add(crate.root);
-	}
-	const grenade = await library.instantiate("/game/models/pickups/grenade.glb");
-	grenade.root.position.set(-3.6, 0.55, 2);
-	scene.add(grenade.root);
 }
 
 /** pellets: "8/10" for shots of several bullets (how many hit), shown smaller after the damage. */

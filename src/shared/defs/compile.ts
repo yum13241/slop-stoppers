@@ -114,6 +114,9 @@ Actor Weapon : Inventory
 }
 Actor Ammo : Inventory {}
 Actor Armor : Inventory {}
+Actor BasicArmorPickup : Armor {}
+Actor BasicArmorBonus : Armor {}
+Actor BackpackItem : Inventory {}
 Actor Health : Inventory {}
 Actor Powerup : Inventory {}
 Actor PlayerPawn : Actor {}

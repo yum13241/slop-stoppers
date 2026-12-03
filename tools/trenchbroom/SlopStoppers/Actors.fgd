@@ -1,0 +1,27 @@
+// Made from the DECORATE files by src/shared/game/fgd.ts: one entity per item class with a
+// Spawn state. Don't edit it; npm run dev rewrites it whenever DECORATE or MODELDEF change,
+// and so does npm run build. In TrenchBroom, File > Reload Entity Definitions picks it up.
+
+@PointClass size(-20 -20 0, 20 20 16) color(220 60 60) model({ "path": "models/pickups/crate.glb", "scale": 16 }) = SS_HealthSmall : "Small Health: +10 health, up to the player's max" [
+	angle(integer) : "Facing (degrees; 0 faces east, 90 north)" : 0
+]
+
+@PointClass size(-20 -20 0, 20 20 16) color(220 60 60) model({ "path": "models/pickups/crate-medium.glb", "scale": 19.2 }) = SS_HealthLarge : "Large Health: +25 health, up to the player's max" [
+	angle(integer) : "Facing (degrees; 0 faces east, 90 north)" : 0
+]
+
+@PointClass size(-20 -20 0, 20 20 16) color(220 60 60) model({ "path": "models/pickups/crate.glb", "scale": 19.2 }) = SS_Overheal : "Overheal: +100 health, up to 200" [
+	angle(integer) : "Facing (degrees; 0 faces east, 90 north)" : 0
+]
+
+@PointClass size(-20 -20 0, 20 20 16) color(60 200 90) model({ "path": "models/pickups/crate-wide.glb", "scale": 19.2 }) = SS_ArmorLight : "Light Armor: 100 armor, absorbs 33.335%" [
+	angle(integer) : "Facing (degrees; 0 faces east, 90 north)" : 0
+]
+
+@PointClass size(-20 -20 0, 20 20 16) color(60 200 90) model({ "path": "models/pickups/crate-wide.glb", "scale": 19.2 }) = SS_ArmorHeavy : "Heavy Armor: 200 armor, absorbs 50%" [
+	angle(integer) : "Facing (degrees; 0 faces east, 90 north)" : 0
+]
+
+@PointClass size(-20 -20 0, 20 20 16) color(230 190 60) model({ "path": "models/pickups/crate.glb", "scale": 19.2 }) = SS_AmmoBox : "Ammo Box: ammo for every gun (24 SS_PistolRounds, 60 SS_RifleRounds, 80 SS_SMGRounds, 5 SS_BoltRounds, 10 SS_SKSRounds, 8 SS_Shells)" [
+	angle(integer) : "Facing (degrees; 0 faces east, 90 north)" : 0
+]

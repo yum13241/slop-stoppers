@@ -34,6 +34,8 @@
 	"copy": [
 		{ "out": "pickups/grenade.glb", "pack": "blaster", "file": "Models/GLB format/grenade-a.glb" },
 		{ "out": "pickups/crate.glb", "pack": "blaster", "file": "Models/GLB format/crate-small.glb" },
+		{ "out": "pickups/crate-medium.glb", "pack": "blaster", "file": "Models/GLB format/crate-medium.glb" },
+		{ "out": "pickups/crate-wide.glb", "pack": "blaster", "file": "Models/GLB format/crate-wide.glb" },
 		{ "out": "pickups/Textures/colormap.png", "pack": "blaster", "file": "Models/GLB format/Textures/colormap.png" },
 		{ "out": "players/", "pack": "blocky", "glob": "Models/GLB format/" }
 	],

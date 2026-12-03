@@ -39,6 +39,7 @@ npm run dev      # http://localhost:5173
 ```sh
 npm test           # parsers, weapon sim, game server, collision
 npm run typecheck  # client and Worker
+npm run fgd        # rewrite TrenchBroom's Actors.fgd from DECORATE (npm run dev does it on every edit)
 npm run build      # -> dist/
 npm run worker:dev # build, then Worker + room Durable Object locally on :8787 (serves dist/)
 ```
@@ -87,12 +88,43 @@ firing range, the default for now.
 - `info_player_deathmatch` is a spawn spot (its angle is where you face), `info_dummy` a practice
   dummy. Both drop onto the floor below them. Without any `info_player_deathmatch`,
   `info_player_start` is used.
+- Items (health, armor, ammo boxes) are the DECORATE classes in `public/game/decorate/items.txt`,
+  placed by class name; they drop onto the floor below them too. TrenchBroom's entity list gets
+  them from `Actors.fgd`, which is made from DECORATE (with each item's size, what it does, and its
+  MODELDEF model): `npm run dev` rewrites it whenever a DECORATE or MODELDEF file changes, and
+  `npm run fgd` does it by hand. Then File > Reload Entity Definitions in TrenchBroom. Don't edit
+  `Actors.fgd`; `SlopStoppers.fgd` (hand-written, for everything else) includes it.
 - Brushes in `worldspawn` and any `func_` entity are solid (doors and lifts don't move yet);
   `func_illusionary` is drawn but not solid; `trigger_` brushes are ignored for now.
 - Materials: see `public/game/textures/README.md`. Build with `prototype/` (Kenney's Prototype
   Textures); tool materials live in `special/` (`clip`, `sky` and so on), liquids in `liquid/`.
   TrenchBroom shows the textures; the game still draws each material as a flat color for now.
 - Keep sightlines short: no wide-open maps with sniper perches.
+
+## Items
+
+Items work like GZDoom's, which work like Doom's:
+
+| Base class | Picked up when | Gives |
+|---|---|---|
+| `Health` | below its `Inventory.MaxAmount` (0, the default: the player's `Player.MaxHealth`, 100) | `Inventory.Amount` health, up to that max |
+| `BasicArmorPickup` | you have fewer than its `Armor.SaveAmount` points | that many points, absorbing `Armor.SavePercent` (a percentage) of each hit |
+| `BasicArmorBonus` | below its `Armor.MaxSaveAmount` | `Armor.SaveAmount` more points, up to that max; with no armor, its `Armor.SavePercent` too |
+| `Ammo` | below its `Inventory.MaxAmount` | `Inventory.Amount` rounds |
+| `BackpackItem` | any ammo type is below its max | every ammo type's `Ammo.BackpackAmount` |
+
+- `+INVENTORY.ALWAYSPICKUP` takes the item even when it gives nothing (Doom's soulsphere and bonuses).
+- Taken items come back after `Inventory.RespawnTics` (default 30 s, as in GZDoom).
+- Armor absorbs Doom's way: its share of each hit, rounded down, until its points run out. You
+  spawn with none.
+- `Inventory.PickupMessage` is shown to whoever picks it up, `Inventory.PickupSound` (a SNDINFO
+  name) is played for them.
+- Differences from GZDoom: `BackpackItem` doesn't raise how much ammo you can carry, so it's only
+  picked up when it gives something. Weapons can't be placed yet (that comes with the Deathmatch
+  mode), nor other Inventory classes (`CustomInventory`, powerups).
+- Drawn with the MODELDEF model for the first frame of the class's `Spawn` state, as GZDoom does.
+  `ROTATING` in the Model block spins it. With no model, a magenta wire box shows where it is.
+  For now they're Kenney's crates tinted through MODELDEF's `Material "colormap" Color`.
 
 ## MAPINFO dialect
 

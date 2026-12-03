@@ -27,7 +27,8 @@ import { ClientMessage, GameEvent, NetInput, PlayerSnapshot, RoomRules, ServerMe
 import { damageScale, WeaponEvent } from "../sim/weapons";
 import { Arena } from "./arena";
 import { GameData } from "./gamedata";
-import { MAX_HEALTH, PlayerSim, sanitizeInput } from "./player";
+import { absorb, Armor, MapItem, mapItems, pickUp, respawnTics, touches } from "./items";
+import { PlayerSim, sanitizeInput } from "./player";
 import { playerBox, TraceTarget, traceBullets } from "./trace";
 
 /**
@@ -75,6 +76,7 @@ interface ServerPlayer
 	name: string;
 	sim: PlayerSim;
 	health: number;
+	armor: Armor;
 	frags: number;
 	deaths: number;
 	life: number;
@@ -116,10 +118,16 @@ export class GameServer
 	 * tics: those are all a client ever saw, and it interpolates between them, so the rewind must
 	 * too (a player's inputs arrive in pairs, so the tics in between aren't a straight line).
 	 */
+	/** The map's items, and when each taken one comes back (tick). */
+	readonly items: MapItem[];
+	private readonly taken = new Map<number, number>();
+	/** Things in the map that aren't items we can use. */
+	readonly itemWarnings: string[] = [];
 	private readonly history: { tick: number; positions: Map<number, { x: number; y: number; z: number; alive: boolean }> }[] = [];
 
 	constructor(private readonly game: GameData, private readonly arena: Arena, readonly rules: RoomRules)
 	{
+		this.items = mapItems(arena, game.classes, this.itemWarnings);
 		if (!rules.dummies)
 			return;
 		for (const spot of arena.dummies)
@@ -203,6 +211,11 @@ export class GameServer
 			if (player.dummy && !player.sim.alive && this.tick >= player.respawnAt)
 				this.respawn(player);
 		}
+		for (const [id, at] of this.taken)
+		{
+			if (this.tick >= at)
+				this.taken.delete(id);
+		}
 		if (!this.snapshotDue)
 			return;
 		const positions = new Map<number, { x: number; y: number; z: number; alive: boolean }>();
@@ -236,14 +249,15 @@ export class GameServer
 			};
 		});
 		const events = player.outbox.splice(0);
-		return { t: "snap", tick: this.tick, ack: player.lastSeq, queued: player.queue.length, queueLow: player.queueLengths.length > 0 ? Math.min(...player.queueLengths) : 0, you: { ...player.sim.save(), health: player.health, spawnYaw: player.spawnYaw }, players, events };
+		return { t: "snap", tick: this.tick, ack: player.lastSeq, queued: player.queue.length, queueLow: player.queueLengths.length > 0 ? Math.min(...player.queueLengths) : 0, you: { ...player.sim.save(), health: player.health, armor: player.armor.amount, spawnYaw: player.spawnYaw }, players, taken: [...this.taken.keys()], events };
 	}
 
 	private add(name: string, dummy: boolean): ServerPlayer
 	{
 		const id = this.nextId++;
+		const sim = new PlayerSim(this.game, this.rules, id);
 		const player: ServerPlayer = {
-			id, name, sim: new PlayerSim(this.game, this.rules, id), health: MAX_HEALTH, frags: 0, deaths: 0, life: 0, dummy,
+			id, name, sim, health: sim.maxHealth, armor: { amount: 0, savePercent: 0 }, frags: 0, deaths: 0, life: 0, dummy,
 			respawnAt: 0, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], runs: [], views: [], lastArrival: 0, budget: INPUT_BUDGET, outbox: [], home: null,
 		};
 		this.players.set(id, player);
@@ -252,7 +266,8 @@ export class GameServer
 
 	private respawn(player: ServerPlayer): void
 	{
-		player.health = MAX_HEALTH;
+		player.health = player.sim.maxHealth;
+		player.armor = { amount: 0, savePercent: 0 };
 		player.life++;
 		if (player.home)
 		{
@@ -312,6 +327,27 @@ export class GameServer
 		}
 		if (shots.length > 0)
 			this.hitscan(player, shots, viewTick);
+		if (player.sim.alive)
+			this.pickUpItems(player);
+	}
+
+	/** Items the player is touching after their tic, Doom's way: whatever they walked into. */
+	private pickUpItems(player: ServerPlayer): void
+	{
+		const at = player.sim.mover.position;
+		const { radius, height } = player.sim.params;
+		for (const item of this.items)
+		{
+			if (this.taken.has(item.id) || !touches(item, at, radius, height))
+				continue;
+			const taker = { health: player.health, maxHealth: player.sim.maxHealth, armor: player.armor, weapon: player.sim.weapon };
+			if (!pickUp(item, taker, this.game.classes))
+				continue;
+			player.health = taker.health;
+			this.taken.set(item.id, this.tick + respawnTics(item.info));
+			if (!player.dummy)
+				player.outbox.push({ e: "pickup", item: item.id });
+		}
 	}
 
 	/**
@@ -356,7 +392,7 @@ export class GameServer
 				continue;
 			const amount = Math.round(hit.total);
 			const at = hit.points.reduce((sum, p) => [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]], [0, 0, 0]).map((v) => v / hit.points.length) as [number, number, number];
-			victim.health -= amount;
+			victim.health -= absorb(victim.armor, amount);
 			this.broadcast({ e: "hit", p: shooter.id, victim: victim.id, at, from: origin, damage: amount, pellets: hit.points.length, of: fired });
 			if (victim.health <= 0)
 				this.kill(victim, shooter, weapon);

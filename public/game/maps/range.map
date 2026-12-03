@@ -306,3 +306,18 @@
 "origin" "128 1600 24"
 "model" "h"
 }
+// entity 16
+{
+"classname" "SS_AmmoBox"
+"origin" "-128 -64 0"
+}
+// entity 17
+{
+"classname" "SS_HealthLarge"
+"origin" "144 -32 0"
+}
+// entity 18
+{
+"classname" "SS_ArmorLight"
+"origin" "256 384 0"
+}

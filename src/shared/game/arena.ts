@@ -25,8 +25,25 @@ export interface Arena
 	spawns: SpawnSpot[];
 	/** Where the practice dummies stand, and which character model each one uses. */
 	dummies: { x: number; y: number; z: number; model: string }[];
+	/**
+	 * Every other point entity, by classname (a DECORATE class for our items), dropped onto the
+	 * floor below it. Which of them are items is up to the game's classes (see items.ts).
+	 */
+	things: MapThing[];
 	/** Problems that didn't stop the map loading. */
 	warnings: string[];
+}
+
+export interface MapThing
+{
+	classname: string;
+	/** Bottom center, meters. */
+	x: number;
+	y: number;
+	z: number;
+	/** Radians, three.js convention, like SpawnSpot.yaw. */
+	yaw: number;
+	line: number;
 }
 
 /** Materials the client draws the firing range (maps/range.map) with. */
@@ -42,6 +59,10 @@ export function fromQuake(p: MapPoint): MapPoint
 const QUAKE_ORIGIN_HEIGHT = 24;
 /** How far below a spawn spot to look for the floor. */
 const SPAWN_DROP = 8;
+/** How far below an item to look for the floor: Quake's droptofloor goes 256 units. */
+const ITEM_DROP = 256 / UNITS_PER_METER;
+/** Entities that aren't things: placed by the game itself, or Quake editor-only ones. */
+const NOT_THINGS = new Set(["worldspawn", "info_player_deathmatch", "info_player_start", "info_player_coop", "info_dummy", "info_null", "info_notnull", "light"]);
 
 /**
  * Brush entities that aren't solid. Doors, platforms and other movers are solid where the map
@@ -142,5 +163,26 @@ export function loadMap(text: string, name: string): Arena
 		if (floor)
 			dummies.push({ x: floor.x, y: floor.y, z: floor.z, model: (entity.properties.get("model") ?? "a").toLowerCase() });
 	}
-	return { name, world, decor, spawns, dummies, warnings };
+	// Items' origins are at their bottom (the .fgd boxes start at 0), so they drop as points.
+	const things: MapThing[] = [];
+	for (const entity of parsed.entities)
+	{
+		const classname = entity.properties.get("classname") ?? "";
+		if (entity.brushes.length > 0 || NOT_THINGS.has(classname) || classname.startsWith("light_"))
+			continue;
+		const origin = (entity.properties.get("origin") ?? "0 0 0").split(/\s+/).map(Number);
+		if (origin.length !== 3 || origin.some((v) => !Number.isFinite(v)))
+		{
+			warnings.push(`line ${entity.line}: a ${classname} with a bad origin, skipped`);
+			continue;
+		}
+		const at = fromQuake({ x: origin[0]!, y: origin[1]!, z: origin[2]! });
+		// From a hair above, so an origin exactly on the floor finds that floor.
+		const start = { ...at, y: at.y + 0.01 };
+		const drop = world.trace(start, { ...at, y: at.y - ITEM_DROP }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+		const floor = drop.startSolid || drop.fraction >= 1 ? at : drop.end;
+		const angle = Number(entity.properties.get("angle") ?? 0);
+		things.push({ classname, x: floor.x, y: floor.y, z: floor.z, yaw: (angle - 90) * Math.PI / 180, line: entity.line });
+	}
+	return { name, world, decor, spawns, dummies, things, warnings };
 }

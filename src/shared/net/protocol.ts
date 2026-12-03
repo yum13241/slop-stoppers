@@ -101,6 +101,8 @@ export type GameEvent =
 	 */
 	| { e: "hit"; p: number; victim: number; at: [number, number, number]; from: [number, number, number]; damage: number; pellets: number; of: number }
 	| { e: "kill"; killer: number; victim: number; weapon: string | null }
+	/** You picked up an item (only the one who took it hears about it, as in Doom). */
+	| { e: "pickup"; item: number }
 	| { e: "join"; p: number; name: string }
 	| { e: "leave"; p: number; name: string };
 
@@ -123,8 +125,10 @@ export type ServerMessage =
 		 * faced: inputs already on their way when you respawned still carry your old aim, so the
 		 * yaw in players can't be trusted for that.
 		 */
-		you: PredictedState & { health: number; spawnYaw: number };
+		you: PredictedState & { health: number; armor: number; spawnYaw: number };
 		players: PlayerSnapshot[];
+		/** The map's items that are taken right now (ids from mapItems), waiting to respawn. */
+		taken: number[];
 		events: GameEvent[];
 	}
 	| { t: "pong"; time: number }

@@ -35,3 +35,6 @@
 		"r" : "R"
 	]
 ]
+
+// Items and other DECORATE actors, made from the DECORATE files (see the top of Actors.fgd).
+@include "Actors.fgd"

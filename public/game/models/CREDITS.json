@@ -60,6 +60,18 @@
 		"license": "CC0-1.0"
 	},
 	{
+		"out": "pickups/crate-medium.glb",
+		"source": "Models/GLB format/crate-medium.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
+		"out": "pickups/crate-wide.glb",
+		"source": "Models/GLB format/crate-wide.glb",
+		"author": "Kenney",
+		"license": "CC0-1.0"
+	},
+	{
 		"out": "pickups/Textures/colormap.png",
 		"source": "Models/GLB format/Textures/colormap.png",
 		"author": "Kenney",

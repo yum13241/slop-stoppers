@@ -69,6 +69,6 @@ Model AWM
 	it("loads the game's modeldef.txt", () =>
 	{
 		const file = parseModelDef(readFileSync(join(__dirname, "../public/game/modeldef.txt"), "utf8"), "modeldef.txt");
-		expect(file.models.map((m) => m.className)).toEqual(["SS_1911", "SS_AWM", "SS_IZH43", "SS_AKM", "SS_MP40", "SS_FAMAS", "SS_SKS"]);
+		expect(file.models.map((m) => m.className)).toEqual(["SS_1911", "SS_AWM", "SS_IZH43", "SS_AKM", "SS_MP40", "SS_FAMAS", "SS_SKS", "SS_AmmoBox", "SS_HealthSmall", "SS_HealthLarge", "SS_Overheal", "SS_ArmorLight", "SS_ArmorHeavy"]);
 	});
 });
