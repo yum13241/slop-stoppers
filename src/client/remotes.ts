@@ -26,6 +26,9 @@ interface Remote
 	position: THREE.Vector3;
 	alive: boolean;
 	seen: boolean;
+	name: string;
+	/** Spawned and drawn this frame (not waiting in the loadout menu). */
+	shown: boolean;
 }
 
 export class RemotePlayers
@@ -67,6 +70,12 @@ export class RemotePlayers
 		}));
 	}
 
+	/** Living players drawn this frame, for name tags. */
+	tagTargets(): { id: number; name: string; position: THREE.Vector3 }[]
+	{
+		return [...this.remotes.values()].filter((r) => r.alive && r.shown);
+	}
+
 	hurt(id: number): void
 	{
 		const remote = this.remotes.get(id);
@@ -91,6 +100,8 @@ export class RemotePlayers
 			remote.position.set(from.x + (now.x - from.x) * blend, from.y + (now.y - from.y) * blend, from.z + (now.z - from.z) * blend);
 			remote.alive = now.alive;
 			remote.seen = true;
+			remote.name = now.name;
+			remote.shown = now.life > 0 && remote.model !== null;
 			if (!remote.model)
 				continue;
 			remote.model.root.position.copy(remote.position);
@@ -141,7 +152,7 @@ export class RemotePlayers
 		let remote = this.remotes.get(id);
 		if (remote)
 			return remote;
-		remote = { id, model: null, loading: true, idle: null, walk: null, die: null, playing: null, materials: [], flash: 0, position: new THREE.Vector3(), alive: true, seen: false };
+		remote = { id, model: null, loading: true, idle: null, walk: null, die: null, playing: null, materials: [], flash: 0, position: new THREE.Vector3(), alive: true, seen: false, name: "", shown: false };
 		this.remotes.set(id, remote);
 		const created = remote;
 		void this.library.instantiate(`/game/models/players/character-${MODEL_LETTERS[id % MODEL_LETTERS.length]}.glb`).then((model) =>

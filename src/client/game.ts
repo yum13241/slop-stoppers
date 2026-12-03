@@ -37,6 +37,7 @@ import { PerfGraph } from "./perf";
 import { renderPreviews } from "./previews";
 import { Connection, JoinableConnection, joinRoom, LoopbackConnection, RoomJoin, SocketConnection, takeRoomKey } from "./net";
 import { HostedConnection, HostSession, randomCode } from "./p2p";
+import { NameTags } from "./name-tags";
 import { RemotePlayers } from "./remotes";
 import { Viewmodel } from "./viewmodel";
 
@@ -283,6 +284,7 @@ export async function startGame(): Promise<void>
 	let nameChecked = false;
 
 	const remotes = new RemotePlayers(scene, library, () => myId);
+	const nameTags = new NameTags(arena.world);
 	/** One object per remote player, so their sounds use their own channels. */
 	const soundSources = new Map<number, object>();
 	let connection = joining ? adopt(joining) : connect(defs);
@@ -1037,6 +1039,8 @@ export async function startGame(): Promise<void>
 		perf?.timer?.begin();
 		renderer.clear();
 		renderer.render(scene, camera);
+		// After rendering, so the camera's matrices are this frame's.
+		nameTags.update(camera, remotes.tagTargets());
 		if (me?.alive)
 		{
 			viewmodel.camera.aspect = width / height;

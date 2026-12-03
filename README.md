@@ -34,7 +34,8 @@ npm run dev:all  # the same, plus the Worker for rooms and hosting (see below)
   right and other messages top left. `?hudaspect=4:3` (or `5:4`, `16:10`, `16:9`, `21:9`, `full`,
   the default) keeps it inside a box of that shape, centered, so on a wide screen it sits where a
   4:3 screen's edges would be; nothing is stretched. The choice is remembered. It scales with the
-  window's height.
+  window's height. Other players have their names over their heads while you can see their head
+  (never through walls), fading out between 20 and 35 m.
 - `/?host&name=You` hosts a game in this browser: the game server runs in your browser, and the
   people you invite connect straight to you, with nothing going through Cloudflare but the
   introductions. It makes up a code (or pick one: `?host=CODE`); the first click copies the join

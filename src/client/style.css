@@ -623,3 +623,25 @@ html, body
 {
 	flex: 1;
 }
+
+/* Names over other players' heads (name-tags.ts). Under the menus, over the game; the layer keeps
+   the tags' own z-index (nearer on top) inside it. */
+#tags
+{
+	position: fixed;
+	inset: 0;
+	z-index: 1;
+	pointer-events: none;
+}
+
+#tags div
+{
+	position: fixed;
+	transform: translate(-50%, -100%);
+	font-size: 13px;
+	font-weight: 600;
+	color: #f0f0f0;
+	text-shadow: 0 1px 2px #000, 0 0 3px #000;
+	pointer-events: none;
+	white-space: nowrap;
+}
