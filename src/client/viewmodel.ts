@@ -189,7 +189,7 @@ export class Viewmodel
 	}
 
 	/** alpha = how far we are between the last tic and the next one (0..1). */
-	update(user: WeaponUser, alpha: number, dt: number, bob: { x: number; y: number }): void
+	update(user: WeaponUser, alpha: number, dt: number, bob: { x: number; y: number; z: number }): void
 	{
 		const found = user.ready && user.psprite.state ? this.bindingFor(user.ready.info, user.psprite.state, user.psprite) : null;
 		this.show(found && found.binding.modelIndex !== -1 ? this.slotFor(found.def, found.binding.modelIndex) : null);
@@ -224,7 +224,7 @@ export class Viewmodel
 			const drop = (lerp(a.y, b.y) - WEAPON_TOP) * UNIT;
 			this.anchor.scale.x = side;
 			// The camera looks down -z, so forward is negative.
-			this.anchor.position.set(HAND_SHIFT[this.hand] + side * (lerp(a.x, b.x) * UNIT + bob.x), -drop + bob.y, -lerp(a.z, b.z) * UNIT);
+			this.anchor.position.set(HAND_SHIFT[this.hand] + side * (lerp(a.x, b.x) * UNIT + bob.x), -drop + bob.y, -lerp(a.z, b.z) * UNIT - bob.z);
 			// Lowering also tips the gun forward a bit so it reads as "put away", not "slid down".
 			this.anchor.rotation.set(lerp(a.pitch, b.pitch) * DEG - drop * 1.2, side * lerp(a.yaw, b.yaw) * DEG, side * lerp(a.roll, b.roll) * DEG, "YXZ");
 		}

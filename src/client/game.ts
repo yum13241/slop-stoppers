@@ -798,7 +798,7 @@ export async function startGame(): Promise<void>
 		hitsSeen += hitTargets.size;
 		viewmodel.afterTic(me.weapon);
 
-		bob.tic(me.mover.onGround ? me.mover.horizontalSpeed : 0, me.params.maxSpeed, me.weapon.bob, me.weapon.ready?.info ?? null, myClass());
+		bob.tic(me.mover.horizontalSpeed, me.mover.onGround, me.params.maxSpeed, me.weapon.bob, me.weapon.ready?.info ?? null, myClass());
 	}
 
 	/** Your own weapon's events: shown at once, without waiting for the server. */

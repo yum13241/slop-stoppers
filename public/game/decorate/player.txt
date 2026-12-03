@@ -44,10 +44,13 @@ Actor SS_Player : PlayerPawn
 	Player.Radius 14
 	Player.Height 56
 	Player.ViewHeight 50
-	// View bob: how much the camera moves up and down as you walk, 0 (off) to 1.5, and how quickly
-	// (tics per cycle, 20 by default; higher is slower).
+	// View bob: how much the camera moves up and down as you walk, 0 (off) to 1.5; how quickly
+	// (tics per cycle; higher is slower; 21 is Quake's 0.6 s, UZDoom's default is 20); and its
+	// style: Doom (UZDoom's, evenly up and down) or Quake (rises more than it dips, its top cut
+	// flat at running speed, and it keeps going in the air).
 	Player.ViewBob 0
-	Player.ViewBobSpeed 20
+	Player.ViewBobSpeed 21
+	Player.ViewBobStyle Quake
 }
 
 // Doom (with air control): thrust plus 0.90625 friction per tic, so you run at about 16.7 units

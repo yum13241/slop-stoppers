@@ -40,10 +40,17 @@ export interface StartItem
 	line: number;
 }
 
-/** Weapon.BobStyle's values, UZDoom's: the shape the weapon's bob traces (see the client's bob.ts). */
-export const BOB_STYLE_NAMES = ["Normal", "Inverse", "Alpha", "InverseAlpha", "Smooth", "InverseSmooth"] as const;
+/** Weapon.BobStyle's values: UZDoom's shapes for the weapon's bob, and our Quake (see the client's bob.ts). */
+export const BOB_STYLE_NAMES = ["Normal", "Inverse", "Alpha", "InverseAlpha", "Smooth", "InverseSmooth", "Quake"] as const;
 export type BobStyle = Lowercase<typeof BOB_STYLE_NAMES[number]>;
-export const BOB_STYLES = BOB_STYLE_NAMES.map((name) => name.toLowerCase() as BobStyle);
+/** Player.ViewBobStyle's values (ours): UZDoom's camera bob, or Quake's. */
+export const VIEW_BOB_STYLE_NAMES = ["Doom", "Quake"] as const;
+export type ViewBobStyle = Lowercase<typeof VIEW_BOB_STYLE_NAMES[number]>;
+/** Properties whose value is one word from a list, written bare as UZDoom does or quoted. */
+const WORD_PROPERTIES: ReadonlyMap<string, { name: string; words: readonly string[] }> = new Map([
+	["weapon.bobstyle", { name: "Weapon.BobStyle", words: BOB_STYLE_NAMES }],
+	["player.viewbobstyle", { name: "Player.ViewBobStyle", words: VIEW_BOB_STYLE_NAMES }],
+]);
 
 /** UZDoom's weapon slots: keys 1 to 9, and 0. */
 export const WEAPON_SLOT_COUNT = 10;
@@ -305,14 +312,15 @@ function compileClass(def: ClassDef, parent: ClassInfo | null, options: CompileO
 	let ownStartItems = false;
 	for (const property of def.properties)
 	{
-		// UZDoom writes the style as a bare word (Weapon.BobStyle InverseSmooth); quotes work too.
-		if (property.name.toLowerCase() === "weapon.bobstyle")
+		// UZDoom writes these as a bare word (Weapon.BobStyle InverseSmooth); quotes work too.
+		const wordProperty = WORD_PROPERTIES.get(property.name.toLowerCase());
+		if (wordProperty)
 		{
 			const [only] = property.values;
-			const style = only?.kind === "name" ? only.name : only?.kind === "string" ? only.value : "";
-			if (property.values.length !== 1 || !BOB_STYLES.includes(style.toLowerCase() as BobStyle))
-				throw new DefsError(`Weapon.BobStyle: expected one of ${BOB_STYLE_NAMES.join(", ")}`, def.file, property.line);
-			info.properties.set("weapon.bobstyle", [style.toLowerCase()]);
+			const word = (only?.kind === "name" ? only.name : only?.kind === "string" ? only.value : "").toLowerCase();
+			if (property.values.length !== 1 || !wordProperty.words.some((allowed) => allowed.toLowerCase() === word))
+				throw new DefsError(`${wordProperty.name}: expected one of ${wordProperty.words.join(", ")}`, def.file, property.line);
+			info.properties.set(property.name.toLowerCase(), [word]);
 			continue;
 		}
 		let values: Value[];

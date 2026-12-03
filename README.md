@@ -227,6 +227,12 @@ show their first `Spawn` frame.)
   holds a gun still. `Player.ViewBob` (0 to 1.5) moves the camera up and down, 8 units either way
   at 1 and full speed, as in UZDoom; it defaults to 0, off, and unlike UZDoom it doesn't scale the
   weapon's bob. `Player.ViewBobSpeed` is tics per cycle, as in UZDoom (20; higher is slower).
+- Not UZDoom's: Quake's bob. `Player.ViewBobStyle Quake` (the other choice is `Doom`) moves the
+  camera with Quake's curve: horizontal speed x 0.02, 30% steady and 70% on a sine wave, kept
+  between 4 units up and 7 down, in the air too, scaled by `ViewBob`. `Weapon.BobStyle Quake`
+  pushes the gun forward along your view by 0.4 x that bob, scaled by `BobRangeY`; it doesn't move
+  up, down or sideways, because Quake raises the gun with the camera. Both run on the camera's
+  clock (`ViewBobSpeed`; Quake's 0.6 s is about 21 tics), the gun's sped up by `BobSpeed`.
 - `A_WeaponOffset`, `A_OverlayOffset` and `A_OverlayRotate` are UZDoom's, flags included
   (`WOF_KEEPX`, `WOF_KEEPY`, `WOF_ADD`, `WOF_RELATIVE`). There's only the weapon's layer:
   `PSP_WEAPON` or 0 work, other layers do nothing. `A_OverlayRotate` turns the weapon in the

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Bob } from "../src/client/bob";
+import { Bob, quakeBob } from "../src/client/bob";
 import { compileClasses } from "../src/shared/defs/compile";
 import { parseDecorate } from "../src/shared/defs/decorate";
 import { KNOWN_WEAPON_ACTIONS, WEAPON_CONSTANTS } from "../src/shared/sim/weapons";
@@ -30,6 +30,15 @@ Actor Walker : PlayerPawn
 {
 	Player.ViewBob 1
 }
+Actor QuakeGun : Weapon
+{
+	Weapon.BobStyle Quake
+}
+Actor QuakeWalker : PlayerPawn
+{
+	Player.ViewBob 1
+	Player.ViewBobStyle Quake
+}
 Actor Still : PlayerPawn
 {
 }
@@ -41,7 +50,7 @@ function walked(weapon: string, player = "Still", ready = true): Bob
 {
 	const bob = new Bob();
 	for (let i = 0; i < 35; i++)
-		bob.tic(10, 10, ready, get(weapon), get(player));
+		bob.tic(10, true, 10, ready, get(weapon), get(player));
 	return bob;
 }
 
@@ -52,6 +61,8 @@ describe("bob", () =>
 		expect(get("Smooth").properties.get("weapon.bobstyle")).toEqual(["smooth"]);
 		expect(compile("Actor Gun : Weapon\n{\n\tWeapon.BobStyle InverseAlpha\n}").get("gun")!.properties.get("weapon.bobstyle")).toEqual(["inversealpha"]);
 		expect(() => compile("Actor Gun : Weapon\n{\n\tWeapon.BobStyle Wobbly\n}")).toThrow(/Weapon.BobStyle/);
+		expect(get("QuakeWalker").properties.get("player.viewbobstyle")).toEqual(["quake"]);
+		expect(() => compile("Actor Guy : PlayerPawn\n{\n\tPlayer.ViewBobStyle Normal\n}")).toThrow(/Player.ViewBobStyle/);
 	});
 
 	it("scales the swing by Weapon.BobRangeX and BobRangeY", () =>
@@ -65,8 +76,8 @@ describe("bob", () =>
 
 	it("holds the gun still with +WEAPON.DONTBOB, or while its frame doesn't allow bob", () =>
 	{
-		expect(walked("Steady").weapon(1, get("Steady"))).toEqual({ x: 0, y: 0 });
-		expect(walked("Plain", "Still", false).weapon(1, get("Plain"))).toEqual({ x: 0, y: 0 });
+		expect(walked("Steady").weapon(1, get("Steady"))).toEqual({ x: 0, y: 0, z: 0 });
+		expect(walked("Plain", "Still", false).weapon(1, get("Plain"))).toEqual({ x: 0, y: 0, z: 0 });
 	});
 
 	it("leaves the camera alone unless the player class sets Player.ViewBob", () =>
@@ -85,7 +96,7 @@ describe("bob", () =>
 			const seen: number[] = [];
 			for (let i = 0; i < 70; i++)
 			{
-				bob.tic(speed, 10, true, get("Plain"), get("Still"));
+				bob.tic(speed, true, 10, true, get("Plain"), get("Still"));
 				seen.push(bob.weapon(1, get("Plain")).x);
 			}
 			return seen;
@@ -97,12 +108,40 @@ describe("bob", () =>
 		expect(half.map(Math.sign)).toEqual(full.map(Math.sign));
 	});
 
+	it("follows Quake's V_CalcBob: speed x 0.02, 30% steady and 70% sine, between 4 up and 7 down", () =>
+	{
+		expect(quakeBob(1, 0)).toBe(0);
+		// 100 units per second: 2 units, so 0.6 up to 2 and back down to -0.8.
+		expect(quakeBob(Math.PI / 2, 100)).toBeCloseTo(2);
+		expect(quakeBob(-Math.PI / 2, 100)).toBeCloseTo(-0.8);
+		// Running speed cuts the top flat at 4.
+		expect(quakeBob(Math.PI / 2, 320)).toBe(4);
+		expect(quakeBob(-Math.PI / 2, 2000)).toBe(-7);
+	});
+
+	it("moves the Quake gun only forward and back, in step with the Quake camera, in the air too", () =>
+	{
+		const bob = new Bob();
+		let pushed = 0;
+		for (let i = 0; i < 40; i++)
+		{
+			bob.tic(5, i < 20, 10, true, get("QuakeGun"), get("QuakeWalker"));
+			const gun = bob.weapon(1, get("QuakeGun"));
+			const view = bob.view(1, get("QuakeWalker"));
+			expect([gun.x, gun.y]).toEqual([0, 0]);
+			// Quake pushes the gun forward by 0.4 x the bob that raises the camera.
+			expect(gun.z).toBeCloseTo(view * 0.4 * (1 - 0.8 ** (i + 1)), 6);
+			pushed = Math.max(pushed, Math.abs(gun.z));
+		}
+		expect(pushed).toBeGreaterThan(0);
+	});
+
 	it("doesn't move while standing still", () =>
 	{
 		const bob = new Bob();
 		for (let i = 0; i < 35; i++)
-			bob.tic(0, 10, true, get("Plain"), get("Walker"));
-		expect(bob.weapon(1, get("Plain"))).toEqual({ x: 0, y: 0 });
+			bob.tic(0, true, 10, true, get("Plain"), get("Walker"));
+		expect(bob.weapon(1, get("Plain"))).toEqual({ x: 0, y: 0, z: 0 });
 		expect(bob.view(1, get("Walker"))).toBe(0);
 	});
 });
