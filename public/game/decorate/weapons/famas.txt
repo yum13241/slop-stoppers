@@ -2,13 +2,13 @@ class SS_FAMAS : SS_Weapon
 {
 	Default
 	{
-		Tag "BP3"
-		Weapon.SelectionOrder 900
-		Weapon.SlotNumber 5
-		Weapon.AmmoType "SS_RifleRounds"
-		Weapon.AmmoGive 180
-		Weapon.AmmoUse 1
-		Weapon.Falloff 25, 70, 0.5
+		Tag "BP3";
+		Weapon.SelectionOrder 900;
+		Weapon.SlotNumber 5;
+		Weapon.AmmoType "SS_RifleRounds";
+		Weapon.AmmoGive 180;
+		Weapon.AmmoUse 1;
+		Weapon.Falloff 25, 70, 0.5;
 	}
 
 	// One round of the burst: count 1 for the first (exact), -1 for the rest (always spread).
@@ -21,29 +21,29 @@ class SS_FAMAS : SS_Weapon
 	States
 	{
 		Spawn:
-			FAMASPickup A -1
-			Stop
+			FAMASPickup A -1;
+			Stop;
 
 		Select:
-			FAMAS A 1 A_Raise
-			Wait
+			FAMAS A 1 A_Raise();
+			Wait;
 
 		Deselect:
-			FAMAS A 1 A_Lower
-			Wait
+			FAMAS A 1 A_Lower();
+			Wait;
 
 		Ready:
-			FAMAS A 1 A_WeaponReady
-			Loop
+			FAMAS A 1 A_WeaponReady();
+			Loop;
 
 		Fire:
-			FAMASFire A 2 A_FireRound(1)
-			FAMAS A 1
-			FAMASFire A 2 A_FireRound(-1)
-			FAMAS A 1
-			FAMASFire A 2 A_FireRound(-1)
-			FAMAS A 10
-			FAMAS A 0 A_ReFire
-			Goto Ready
+			FAMASFire A 2 A_FireRound(1);
+			FAMAS A 1;
+			FAMASFire A 2 A_FireRound(-1);
+			FAMAS A 1;
+			FAMASFire A 2 A_FireRound(-1);
+			FAMAS A 10;
+			FAMAS A 0 A_ReFire();
+			Goto Ready;
 	}
 }

@@ -265,9 +265,17 @@ show their first `Spawn` frame.)
     it an `Object` (Actor's base, by way of `Thinker`), and only actors work here. Properties and
     flags go in `Default { }`. Action functions, named arguments and `States(Weapon)` are only
     allowed in this form. The states themselves are still DECORATE's (no `if`, variables or
-    `return`).
+    `return`). Punctuation follows UZDoom's ZScript grammar: property lines, frame lines,
+    `Stop`, `Loop`, `Wait`, `Fail` and `Goto` end with `;` (`Weapon.SlotNumber 2;`,
+    `AKM A 1 A_WeaponReady();`, `TNT1 A 1;`, `Goto Ready;`). Labels, flags, a frame whose action
+    is a `{ }` block, function declarations and the blocks themselves don't take one. Calls always
+    have parentheses (`A_ReFire();`), and a flag that a class declares (Inventory's, Weapon's,
+    PlayerPawn's, ...) is written out in full: `+WEAPON.NOALERT`, not `+NOALERT`. Actor's own
+    flags (`+SOLID`) are short, as in ZScript.
   - `Actor SS_Shells : Ammo`, plain DECORATE: properties and flags directly in the body. The
     ZScript-only features above are load errors here. Without a parent it's an `Actor`.
+    Semicolons at the ends of lines are optional, a call with no arguments is written bare
+    (`A_ReFire`; `A_ReFire()` is an error), and flags can be short (`+NOALERT`).
 - Sprite names can be any length, or all digits: `AWMBolt BCD 3`, `1911 A 1`. `#### #` works with or
   without quotes.
 - Tics run at 35 per second, like Doom.
@@ -326,7 +334,8 @@ show their first `Spawn` frame.)
 - New: `Weapon.Falloff near, far, fraction` (meters): full damage up to `near`, blending to
   `fraction` × damage at `far`. A fraction over 1 is reverse falloff (the AWM's damage climbs).
 - Right-click runs `AltFire`; on weapons without one it runs `Zoom` (with `WRF_ALLOWZOOM`).
-- Either way: trailing `;` is optional, and `{ A_One(); A_Two(); }` blocks work (plain calls only).
+- Either way, `{ A_One(); A_Two(); }` blocks work (plain calls only). Inside one, every call has
+  parentheses and ends with `;`, as in UZDoom's anonymous functions.
 - Action functions, in a `class`: `action void A_FireRound(int count, double spread = 1.5) { A_FireBullets(spread, 1, count, 14); }`.
   Call them from states like built-in actions. Their bodies are action blocks too, so `if`,
   variables and return values aren't supported. Parameters can be used in any argument; `int`

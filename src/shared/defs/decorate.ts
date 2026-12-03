@@ -1,14 +1,21 @@
 // Parser for our DECORATE dialect. A class is written one of two ways:
 //  - "Actor X : Parent": DECORATE. Properties and flags straight in the body; ZScript's additions
-//    (Default { }, States(Weapon), action functions, named arguments) are errors.
+//    (Default { }, States(Weapon), action functions, named arguments) are errors. Semicolons at the
+//    ends of lines are optional. A call with no arguments is written bare (A_ReFire, not
+//    A_ReFire()), and flags can be short (+NOALERT).
 //  - "class X : Parent": ZScript's header. The parent is required (UZDoom's default, Object,
 //    isn't an actor). Properties and flags go in Default { }, and action functions
 //    (action void A_Name(int x = 1) { A_One(x); }) and named arguments work. The states are
-//    still DECORATE's: no if, variables or return.
-// In both: sprite names can be any length ("AWMBolt") or all digits ("1911",
-// "####"/"#" with or without quotes), trailing semicolons are optional, and { A_One(); A_Two(); }
-// action blocks work.
+//    still DECORATE's: no if, variables or return. Lines end with semicolons where UZDoom's ZScript
+//    grammar wants them: properties, frames (TNT1 A 1 A_ReFire();), Stop, Loop, Wait, Fail and Goto.
+//    Labels, flags, a frame's { } block and function declarations don't take one. Calls always
+//    have parentheses, and flags a class declares (Inventory's, Weapon's, ...) are written out in
+//    full (+WEAPON.NOALERT), as ZScript requires.
+// In both: sprite names can be any length ("AWMBolt") or all digits ("1911", "####"/"#" with or
+// without quotes), and { A_One(); A_Two(); } action blocks work, where every call has parentheses
+// and ends with a semicolon.
 import { Expr, parseArgs, parseCallArgs, parseExpr } from "./expr";
+import { PREFIXED_FLAGS } from "./flag-prefixes";
 import { DefsError, isDigitName, Token, TokenStream, tokenize } from "./lexer";
 
 export interface ActionCall
@@ -202,7 +209,11 @@ function parseClassBody(stream: TokenStream, def: ClassDef, inDefault: boolean):
 			if (zscript && !inDefault)
 				stream.fail(`in a class, flags go in Default { }`);
 			const sign = stream.next();
-			def.flags.push({ name: parseDottedName(stream), on: sign.text === "+", line: sign.line });
+			const flag = parseDottedName(stream);
+			const owner = PREFIXED_FLAGS.get(flag.toLowerCase());
+			if (zscript && owner)
+				stream.fail(`in a class, write this flag out in full: '${sign.text}${owner.toUpperCase()}.${flag.toUpperCase()}' (an Actor takes '${sign.text}${flag.toUpperCase()}')`, sign);
+			def.flags.push({ name: flag, on: sign.text === "+", line: sign.line });
 			continue;
 		}
 
@@ -220,7 +231,7 @@ function parseClassBody(stream: TokenStream, def: ClassDef, inDefault: boolean):
 				stream.expectPunct(")");
 			}
 			stream.expectPunct("{");
-			parseStates(stream, def.states);
+			parseStates(stream, def.states, zscript);
 			continue;
 		}
 
@@ -250,7 +261,7 @@ function parseClassBody(stream: TokenStream, def: ClassDef, inDefault: boolean):
 		{
 			if (zscript && !inDefault)
 				stream.fail(`in a class, properties go in Default { } ('${stream.peek().text}')`);
-			def.properties.push(parseProperty(stream));
+			def.properties.push(parseProperty(stream, zscript));
 			continue;
 		}
 
@@ -324,9 +335,10 @@ function parseDottedName(stream: TokenStream): string
 	return name;
 }
 
-function parseProperty(stream: TokenStream): PropertyDef
+/** zscript: in a class's Default { }, where the line has to end with a semicolon. */
+function parseProperty(stream: TokenStream, zscript: boolean): PropertyDef
 {
-	const line = stream.peek().line;
+	const first = stream.peek();
 	const name = parseDottedName(stream);
 	const values: Expr[] = [];
 
@@ -336,11 +348,24 @@ function parseProperty(stream: TokenStream): PropertyDef
 		values.push(parseExpr(stream));
 		stream.acceptPunct(",");
 	}
-	stream.acceptPunct(";");
-	return { name, values, line };
+	if (zscript)
+		endOfLine(stream, `in a class, property lines end with ';' ('${name} ...;')`);
+	else
+		stream.acceptPunct(";");
+	return { name, values, line: first.line };
 }
 
-function parseStates(stream: TokenStream, items: StateItem[]): void
+/** The ';' a class's line has to end with, on the same line. */
+function endOfLine(stream: TokenStream, message: string): void
+{
+	const last = stream.previous();
+	if (!stream.isPunct(";") || stream.peek().line !== last.line)
+		stream.fail(message, last);
+	stream.next();
+}
+
+/** zscript: a class's states, where lines end with semicolons and calls have parentheses. */
+function parseStates(stream: TokenStream, items: StateItem[], zscript: boolean): void
 {
 	while (!stream.acceptPunct("}"))
 	{
@@ -362,11 +387,17 @@ function parseStates(stream: TokenStream, items: StateItem[]): void
 
 		if (token.kind === "ident" && CONTROL_WORDS.has(token.text.toLowerCase()) && isControlStatement(stream))
 		{
-			items.push(parseControl(stream));
+			const control = parseControl(stream);
+			if (zscript)
+			{
+				const word = control.type === "goto" ? "Goto" : control.type[0]!.toUpperCase() + control.type.slice(1);
+				endOfLine(stream, `in a class, '${word}' ends with ';'`);
+			}
+			items.push(control);
 			continue;
 		}
 
-		items.push(parseFrames(stream));
+		items.push(parseFrames(stream, zscript));
 	}
 }
 
@@ -418,7 +449,7 @@ function frameText(token: Token, stream: TokenStream, what: string): string
 	stream.fail(`expected ${what} but found '${token.text}'`, token);
 }
 
-function parseFrames(stream: TokenStream): StateItem
+function parseFrames(stream: TokenStream, zscript: boolean): StateItem
 {
 	const spriteToken = stream.next();
 	const sprite = frameText(spriteToken, stream, "a sprite name, a state label, or Loop/Wait/Stop/Goto");
@@ -480,29 +511,53 @@ function parseFrames(stream: TokenStream): StateItem
 		break;
 	}
 
+	let block = false;
 	if (stream.onSameLine())
 	{
 		if (stream.isPunct("{"))
+		{
 			item.actions = parseActionBlock(stream);
+			block = true;
+		}
 		else if (stream.peek().kind === "ident")
-			item.actions = [parseActionCall(stream)];
+			item.actions = [parseActionCall(stream, zscript ? "class" : "actor")];
 		else if (!stream.isPunct(";") && !stream.isPunct("}"))
 			stream.fail(`unexpected '${stream.peek().text}' after '${sprite} ${frames}'`);
 	}
 
-	stream.acceptPunct(";");
+	// A { } block ends the line by itself, as in ZScript.
+	if (zscript && !block)
+		endOfLine(stream, `in a class, frame lines end with ';' ('${sprite} ${frames} ...;')`);
+	else
+		stream.acceptPunct(";");
 	return item;
 }
 
-function parseActionCall(stream: TokenStream): ActionCall
+/**
+ * Where a call is written: "actor", a frame line in an Actor, where a call with no arguments is
+ * bare (A_ReFire); "class", a frame line in a class, and "block", inside { }, where every call has
+ * parentheses (A_ReFire()).
+ */
+type CallPlace = "actor" | "class" | "block";
+
+function parseActionCall(stream: TokenStream, place: CallPlace): ActionCall
 {
-	const name = stream.expectIdent("an action function").text;
-	const line = stream.previous().line;
+	const nameToken = stream.expectIdent("an action function");
+	const name = nameToken.text;
+	const line = nameToken.line;
 	const lower = name.toLowerCase();
 	if (lower === "if" || lower === "return" || lower === "let" || lower === "for" || lower === "while")
-		stream.fail(`'${name}' is ZScript; action blocks only take plain calls like { A_One(); A_Two(); }`, stream.previous());
+		stream.fail(`'${name}' is ZScript; action blocks only take plain calls like { A_One(); A_Two(); }`, nameToken);
 	if (!stream.isPunct("("))
+	{
+		if (place === "class")
+			stream.fail(`in a class, calls have parentheses: '${name}();'`, nameToken);
+		if (place === "block")
+			stream.fail(`inside { }, calls have parentheses: '${name}();'`, nameToken);
 		return { name, args: [], line };
+	}
+	if (place === "actor" && stream.isPunct(")", 1))
+		stream.fail(`in an Actor, a call with no arguments is written without parentheses: '${name}' (or inside { }: '{ ${name}(); }')`, nameToken);
 	const { args, names } = parseCallArgs(stream);
 	return names.some((n) => n !== null) ? { name, args, names, line } : { name, args, line };
 }
@@ -517,7 +572,10 @@ function parseActionBlock(stream: TokenStream): ActionCall[]
 			stream.fail("action block is missing its closing '}'");
 		if (stream.acceptPunct(";"))
 			continue;
-		calls.push(parseActionCall(stream));
+		const call = parseActionCall(stream, "block");
+		if (!stream.acceptPunct(";"))
+			stream.fail(`inside { }, each call ends with ';': '${call.name}(...);'`, stream.previous());
+		calls.push(call);
 	}
 	return calls;
 }

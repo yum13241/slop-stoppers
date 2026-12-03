@@ -2,12 +2,12 @@ class SS_AKM : SS_Weapon
 {
 	Default
 	{
-		Tag "MKA"
-		Weapon.SelectionOrder 700
-		Weapon.SlotNumber 2
-		Weapon.AmmoType "SS_RifleRounds"
-		Weapon.AmmoUse 1
-		Weapon.Falloff 20, 60, 0.5
+		Tag "MKA";
+		Weapon.SelectionOrder 700;
+		Weapon.SlotNumber 2;
+		Weapon.AmmoType "SS_RifleRounds";
+		Weapon.AmmoUse 1;
+		Weapon.Falloff 20, 60, 0.5;
 	}
 
 	action void A_FireAKM()
@@ -20,21 +20,21 @@ class SS_AKM : SS_Weapon
 	States
 	{
 		Select:
-			AKM A 1 A_Raise
-			Wait
+			AKM A 1 A_Raise();
+			Wait;
 
 		Deselect:
-			AKM A 1 A_Lower
-			Wait
+			AKM A 1 A_Lower();
+			Wait;
 
 		Ready:
-			AKM A 1 A_WeaponReady
-			Loop
+			AKM A 1 A_WeaponReady();
+			Loop;
 
 		Fire:
-			AKMFire A 2 A_FireAKM
-			AKM A 1 A_WeaponOffset(0, 32)
-			AKM A 1 A_ReFire
-			Goto Ready
+			AKMFire A 2 A_FireAKM();
+			AKM A 1 A_WeaponOffset(0, 32);
+			AKM A 1 A_ReFire();
+			Goto Ready;
 	}
 }

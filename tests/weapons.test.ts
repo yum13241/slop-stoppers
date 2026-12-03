@@ -337,8 +337,8 @@ class Gun : Weapon
 {
 	Default
 	{
-		Weapon.AmmoType "Rounds"
-		Weapon.AmmoUse 1
+		Weapon.AmmoType "Rounds";
+		Weapon.AmmoUse 1;
 	}
 
 	action void A_Shot(int damage, double spread = 3)
@@ -353,22 +353,22 @@ class Gun : Weapon
 	States
 	{
 		Select:
-			GUN A 1 A_Raise
-			Wait
+			GUN A 1 A_Raise();
+			Wait;
 		Deselect:
-			GUN A 1 A_Lower
-			Wait
+			GUN A 1 A_Lower();
+			Wait;
 		Ready:
-			GUN A 1 A_WeaponReady
-			Loop
+			GUN A 1 A_WeaponReady();
+			Loop;
 		Fire:
-			GUN A 5 A_Burst
-			GUN A 5 A_Shot(60)
-			GUN A 5 A_WeaponOffset(0, 70)
-			Goto Ready
+			GUN A 5 A_Burst();
+			GUN A 5 A_Shot(60);
+			GUN A 5 A_WeaponOffset(0, 70);
+			Goto Ready;
 		Big:
-			GUN B 5
-			Goto Ready
+			GUN B 5;
+			Goto Ready;
 	}
 }
 `;
@@ -478,17 +478,17 @@ class Gun : Weapon
 	States
 	{
 		Select:
-			GUN A 1 A_Raise
-			Wait
+			GUN A 1 A_Raise();
+			Wait;
 		Ready:
-			GUN A 1 A_WeaponReady
-			Loop
+			GUN A 1 A_WeaponReady();
+			Loop;
 		Fire:
-			GUN A 2 A_WeaponPose(1, 40, 2, 3, 4, 5)
-			GUN A 1 A_WeaponPose(z: -4, roll: 10, flags: WOF_ADD)
-			GUN A 1 A_WeaponPose(pitch: 16)
-			GUN A 1 A_WeaponPose()
-			Goto Ready
+			GUN A 2 A_WeaponPose(1, 40, 2, 3, 4, 5);
+			GUN A 1 A_WeaponPose(z: -4, roll: 10, flags: WOF_ADD);
+			GUN A 1 A_WeaponPose(pitch: 16);
+			GUN A 1 A_WeaponPose();
+			Goto Ready;
 	}
 }
 `;

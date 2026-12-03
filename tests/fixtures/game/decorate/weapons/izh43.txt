@@ -2,15 +2,15 @@ class SS_IZH43 : SS_Weapon
 {
 	Default
 	{
-		Tag "WM93"
-		Weapon.SelectionOrder 400
-		Weapon.SlotNumber 3
-		Weapon.AmmoType "SS_Shells"
-		Weapon.AmmoUse 1
-		Weapon.AmmoType2 "SS_Shells" // "2" indicates altfire
-		Weapon.AmmoUse2 1
-		Weapon.ClipCapacity 2
-		Weapon.ReloadMode RM_FULLAUTO
+		Tag "WM93";
+		Weapon.SelectionOrder 400;
+		Weapon.SlotNumber 3;
+		Weapon.AmmoType "SS_Shells";
+		Weapon.AmmoUse 1;
+		Weapon.AmmoType2 "SS_Shells"; // "2" indicates altfire
+		Weapon.AmmoUse2 1;
+		Weapon.ClipCapacity 2;
+		Weapon.ReloadMode RM_FULLAUTO;
 	}
 
 	action void A_FireOneBarrel(double hspread = 11.2, double vspread = 7.1)
@@ -53,47 +53,47 @@ class SS_IZH43 : SS_Weapon
 	States
 	{
 		Select:
-			IZH43 A 1 A_Raise
-			Wait
+			IZH43 A 1 A_Raise();
+			Wait;
 
 		Deselect:
-			IZH43 A 1 A_Lower
-			Wait
+			IZH43 A 1 A_Lower();
+			Wait;
 
 		Ready:
-			IZH43 A 1 A_WeaponReady
-			Loop
+			IZH43 A 1 A_WeaponReady();
+			Loop;
 		Fire:
-			IZH43 A 0 A_JumpIf(GetClipAmount() < 2, "OneBarrel")
-			IZH43 A 1
-			IZH43Fire A 5 A_FireIZH43()
-			IZH43 A 8 A_WeaponPose(pitch: -4)
-			Goto Reload
+			IZH43 A 0 A_JumpIf(GetClipAmount() < 2, "OneBarrel");
+			IZH43 A 1;
+			IZH43Fire A 5 A_FireIZH43();
+			IZH43 A 8 A_WeaponPose(pitch: -4);
+			Goto Reload;
 
 		AltFire:
 		OneBarrel:
-			IZH43 A 1
+			IZH43 A 1;
 			IZH43Fire A 5 A_AltFireIZH43();
-			IZH43 A 0 A_JumpIf(GetClipAmount() == 0, "LastBarrel")
-			IZH43 A 6 A_WeaponPose(pitch: -2)
-			IZH43 A 4 A_WeaponPose()
-			Goto Ready
+			IZH43 A 0 A_JumpIf(GetClipAmount() == 0, "LastBarrel");
+			IZH43 A 6 A_WeaponPose(pitch: -2);
+			IZH43 A 4 A_WeaponPose();
+			Goto Ready;
 
 		LastBarrel:
-			IZH43 A 8 A_WeaponPose(pitch: -4)
-			Goto Reload
+			IZH43 A 8 A_WeaponPose(pitch: -4);
+			Goto Reload;
 
 		Reload:
-			IZH43 A 0 A_CheckReloadDone
-			IZH43 A 0 A_WeaponReady(WRF_NOFIRE)
-			IZH43 A 6 A_OpenIZH43
-			IZH43 A 6 A_WeaponPose(y: 66, pitch: 32)
-			IZH43 A 6 A_LoadIZH43()
-			IZH43 A 5 A_LoadIZH43()
-			IZH43 A 6 A_CloseIZH43()
-			IZH43 A 5 A_WeaponPose()
-			IZH43 A 6 A_ReFire
-			IZH43 A 0 A_CheckReloadDone
-			Goto Ready
+			IZH43 A 0 A_CheckReloadDone();
+			IZH43 A 0 A_WeaponReady(WRF_NOFIRE);
+			IZH43 A 6 A_OpenIZH43();
+			IZH43 A 6 A_WeaponPose(y: 66, pitch: 32);
+			IZH43 A 6 A_LoadIZH43();
+			IZH43 A 5 A_LoadIZH43();
+			IZH43 A 6 A_CloseIZH43();
+			IZH43 A 5 A_WeaponPose();
+			IZH43 A 6 A_ReFire();
+			IZH43 A 0 A_CheckReloadDone();
+			Goto Ready;
 	}
 }

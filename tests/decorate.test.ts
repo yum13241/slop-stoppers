@@ -51,7 +51,7 @@ Actor Gun : Weapon
 		Fire:
 			GUNFire AB 2
 			TNT1 C 0
-			"####" "#" 3 { A_ReFire; A_GunFlash(); }
+			"####" "#" 3 { A_ReFire(); A_GunFlash(); }
 			Goto Ready+0
 
 		Deselect:
@@ -144,16 +144,48 @@ Actor BetterGun : Gun
 
 describe("class headers", () =>
 {
-	const states = "\tStates\n\t{\n\t\tReady:\n\t\t\tW A 1 A_WeaponReady\n\t\t\tLoop\n\t}";
-
 	it("takes ZScript's class and DECORATE's Actor, with each one's rules", () =>
 	{
-		const zscript = compile(`class W : Weapon\n{\n\tDefault\n\t{\n\t\tTag "Gun";\n\t\t+WEAPON.NOALERT\n\t}\n\taction void A_Mine() {}\n${states}\n}`);
+		const zscript = compile(`class W : Weapon\n{\n\tDefault\n\t{\n\t\tTag "Gun";\n\t\t+WEAPON.NOALERT\n\t}\n\taction void A_Mine() {}\n\tStates\n\t{\n\t\tReady:\n\t\t\tW A 1 A_WeaponReady();\n\t\t\tLoop;\n\t}\n}`);
 		expect(zscript.classes.get("w")!.properties.get("tag")).toEqual(["Gun"]);
-		const decorate = compile(`Actor W : Weapon\n{\n\tTag "Gun"\n${states}\n}`);
+		const decorate = compile(`Actor W : Weapon\n{\n\tTag "Gun"\n\tStates\n\t{\n\t\tReady:\n\t\t\tW A 1 A_WeaponReady\n\t\t\tLoop\n\t}\n}`);
 		expect(decorate.classes.get("w")!.properties.get("tag")).toEqual(["Gun"]);
 		// DECORATE's Actor with no parent is an Actor.
 		expect(compile("Actor Thing {}").classes.get("thing")!.parent!.name).toBe("Actor");
+	});
+
+	describe("punctuation", () =>
+	{
+		const actor = (body: string, top = "") => compile(`Actor W : Weapon\n{\n${top}\n\tStates\n\t{\n\t\tReady:\n${body}\n\t}\n}`);
+		const inClass = (body: string, defaults = "\t\tTag \"Gun\";") =>
+			compile(`class W : Weapon\n{\n\tDefault\n\t{\n${defaults}\n\t}\n\taction void A_Mine()\n\t{\n\t\tA_ReFire();\n\t}\n\tStates\n\t{\n\t\tReady:\n${body}\n\t}\n}`);
+
+		it("in an Actor: bare calls, optional semicolons, parentheses and semicolons inside { }, short flags", () =>
+		{
+			const ok = actor("\t\t\tW A 1 A_ReFire\n\t\t\tW A 1 A_ReFire;\n\t\t\tW A 1 A_ReFire(\"Ready\")\n\t\t\tW A 1 { A_ReFire(); A_WeaponReady(); }\n\t\t\tLoop", "\t+NOALERT\n\t+WEAPON.DONTBOB");
+			expect(ok.warnings).toEqual([]);
+			expect(ok.classes.get("w")!.flags.get("noalert")).toBe(true);
+			expect(ok.classes.get("w")!.flags.get("dontbob")).toBe(true);
+			expect(() => actor("\t\t\tW A 1 A_ReFire()\n\t\t\tLoop")).toThrow(/test\.txt:7:10: in an Actor, a call with no arguments is written without parentheses: 'A_ReFire'/);
+			expect(() => actor("\t\t\tW A 1 { A_ReFire; }\n\t\t\tLoop")).toThrow(/inside \{ \}, calls have parentheses: 'A_ReFire\(\);'/);
+			expect(() => actor("\t\t\tW A 1 { A_ReFire() }\n\t\t\tLoop")).toThrow(/inside \{ \}, each call ends with ';'/);
+		});
+
+		it("in a class: calls with parentheses, and semicolons where UZDoom's ZScript wants them", () =>
+		{
+			// Labels, flags, a frame's { } block and function declarations take no semicolon.
+			const ok = inClass("\t\t\tW A 1 A_ReFire();\n\t\t\tW A 1;\n\t\t\tW A 1 { A_ReFire(); }\n\t\t\tGoto Ready;", "\t\tTag \"Gun\";\n\t\t+WEAPON.NOALERT\n\t\t+SOLID\n\t\t+NEVERRESPAWN");
+			expect(ok.warnings).toEqual([]);
+			expect(ok.classes.get("w")!.flags.get("noalert")).toBe(true);
+			expect(() => inClass("\t\t\tW A 1 A_ReFire;\n\t\t\tLoop;")).toThrow(/test\.txt:14:10: in a class, calls have parentheses: 'A_ReFire\(\);'/);
+			expect(() => inClass("\t\t\tW A 1 A_ReFire()\n\t\t\tLoop;")).toThrow(/test\.txt:14:.*in a class, frame lines end with ';'/);
+			expect(() => inClass("\t\t\tW A 1\n\t\t\tLoop;")).toThrow(/in a class, frame lines end with ';'/);
+			expect(() => inClass("\t\t\tW A 1;\n\t\t\tLoop")).toThrow(/test\.txt:15:.*in a class, 'Loop' ends with ';'/);
+			expect(() => inClass("\t\t\tW A 1;\n\t\t\tGoto Ready")).toThrow(/in a class, 'Goto' ends with ';'/);
+			expect(() => inClass("\t\t\tW A 1;\n\t\t\tLoop;", "\t\tTag \"Gun\"")).toThrow(/test\.txt:5:.*in a class, property lines end with ';'/);
+			expect(() => inClass("\t\t\tW A 1;\n\t\t\tLoop;", "\t\t+NOALERT")).toThrow(/test\.txt:5:.*in a class, write this flag out in full: '\+WEAPON\.NOALERT'/);
+			expect(() => inClass("\t\t\tW A 1;\n\t\t\tLoop;", "\t\t-ALWAYSPICKUP")).toThrow(/'-INVENTORY\.ALWAYSPICKUP'/);
+		});
 	});
 
 	it("says what to write instead of the old kind headers", () =>
@@ -190,12 +222,12 @@ class Base : Weapon
 	States
 	{
 		Fire:
-			BASE A 1 A_Shoot(10)
-			Goto Ready
+			BASE A 1 A_Shoot(10);
+			Goto Ready;
 
 		Ready:
-			BASE A 1 A_WeaponReady
-			Loop
+			BASE A 1 A_WeaponReady();
+			Loop;
 	}
 }
 
@@ -224,10 +256,10 @@ class Child : Base
 
 	it("rejects calls and definitions that can't work", () =>
 	{
-		const weapon = (body: string, call = "A_Mine()") => `class W : Weapon\n{\n${body}\n\tStates\n\t{\n\t\tReady:\n\t\t\tW A 1 ${call}\n\t\t\tLoop\n\t}\n}`;
+		const weapon = (body: string, call = "A_Mine()") => `class W : Weapon\n{\n${body}\n\tStates\n\t{\n\t\tReady:\n\t\t\tW A 1 ${call};\n\t\t\tLoop;\n\t}\n}`;
 		expect(() => compile(weapon("action void A_Mine(int a) {}"))).toThrow(/'A_Mine' needs a value for 'a'/);
 		expect(() => compile(weapon("action void A_Mine() {}", "A_Mine(1)"))).toThrow(/'A_Mine' takes 0 arguments, not 1/);
-		expect(() => compile(weapon("action void A_FireBullets() {}", "A_WeaponReady"))).toThrow(/'A_FireBullets' is the name of a built-in action/);
+		expect(() => compile(weapon("action void A_FireBullets() {}", "A_WeaponReady()"))).toThrow(/'A_FireBullets' is the name of a built-in action/);
 		expect(() => compile(weapon("action void A_Mine() { A_Other(); }\naction void A_Other() { A_Mine(); }"))).toThrow(/calls itself \(A_Mine -> A_Other -> A_Mine\)/);
 		expect(() => compile(weapon("action void A_Mine(int a = 1) { A_WeaponReady(WRF_NOFIER); }"))).toThrow(/test\.txt:3: A_WeaponReady: unknown name 'WRF_NOFIER'/);
 		expect(() => compile(weapon("action int A_Mine() {}"))).toThrow(/functions can only be void/);
@@ -257,8 +289,8 @@ ${extra}
 	States
 	{
 		Ready:
-			W A 1 ${call}
-			Loop
+			W A 1 ${call};
+			Loop;
 	}
 }`;
 	const args = (call: string) =>
@@ -324,34 +356,34 @@ class Gun : Weapon
 {
 	Default
 	{
-		Weapon.AmmoType "Shell"
-		Weapon.ClipCapacity 2
+		Weapon.AmmoType "Shell";
+		Weapon.ClipCapacity 2;
 	}
 	action void A_LoadShell() { A_ReloadOneRound(); }
 	States
 	{
 		Ready:
-			GUN A 1 A_WeaponReady
-			Loop
+			GUN A 1 A_WeaponReady();
+			Loop;
 		Fire:
-			GUN A 5 A_FireBullets(1, 1, 1, 5)
-			Goto Ready
+			GUN A 5 A_FireBullets(1, 1, 1, 5);
+			Goto Ready;
 		Reload:
-			GUN A 0 A_CheckReloadDone
-			GUN A 5 A_LoadShell
-			GUN A 5 A_JumpIf(GetClipAmount() == 2, "Shut")
-			GUN A 5 A_LoadShell
+			GUN A 0 A_CheckReloadDone();
+			GUN A 5 A_LoadShell();
+			GUN A 5 A_JumpIf(GetClipAmount() == 2, "Shut");
+			GUN A 5 A_LoadShell();
 		Shut:
-			GUN A 5 A_ReFire
+			GUN A 5 A_ReFire();
 ${end}
 	}
 }`;
 
 	it("needs A_CheckReloadDone between A_ReloadOneRound and Ready", () =>
 	{
-		expect(() => compile(weapon("\t\t\tGoto Ready"))).toThrow(/test\.txt:20: 'Gun': this A_ReloadOneRound can reach Ready without passing A_CheckReloadDone/);
+		expect(() => compile(weapon("\t\t\tGoto Ready;"))).toThrow(/test\.txt:20: 'Gun': this A_ReloadOneRound can reach Ready without passing A_CheckReloadDone/);
 		// Ending in it is fine; so is A_ReFire's way into Fire, since firing ends a reload.
-		expect(compile(weapon("\t\t\tGUN A 0 A_CheckReloadDone\n\t\t\tGoto Ready")).warnings).toEqual([]);
+		expect(compile(weapon("\t\t\tGUN A 0 A_CheckReloadDone();\n\t\t\tGoto Ready;")).warnings).toEqual([]);
 	});
 });
 
