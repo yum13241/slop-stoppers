@@ -23,12 +23,12 @@
 // claim an older one on its shots, to hit where people were before they reached cover. So a shot
 // gets no more rewind than that player's inputs usually claim (plus some jitter), and nobody gets
 // more than MAX_REWIND, which bounds what even a client that always claims old tics can do.
-import { ClientMessage, GameEvent, NetInput, PlayerSnapshot, RoomRules, ServerMessage, SNAPSHOT_INTERVAL } from "../net/protocol";
+import { ClientMessage, GameEvent, MotionRow, NetInput, PlayerInfo, RoomRules, ServerMessage, SNAPSHOT_INTERVAL } from "../net/protocol";
 import { damageScale, WeaponEvent } from "../sim/weapons";
 import { Arena } from "./arena";
 import { GameData } from "./gamedata";
 import { absorb, Armor, MapItem, mapItems, pickUp, respawnTics, touches } from "./items";
-import { PlayerSim, sanitizeInput } from "./player";
+import { PlayerSim, predictionHash, sanitizeInput } from "./player";
 import { playerBox, TraceTarget, traceBullets } from "./trace";
 
 /**
@@ -74,6 +74,11 @@ const MAX_NAME = 20;
 /** Longer than any class name; a loadout pick past this can't be one. */
 const MAX_CLASS_NAME = 64;
 
+const round2 = (v: number) => Math.round(v * 100) / 100;
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+/** An angle from -pi to pi: yaw keeps counting up as you turn, and only its direction matters to others. */
+const wrapAngle = (a: number) => a - Math.PI * 2 * Math.floor((a + Math.PI) / (Math.PI * 2));
+
 interface ServerPlayer
 {
 	id: number;
@@ -94,6 +99,10 @@ interface ServerPlayer
 	spawnYaw: number;
 	/** The last input run: what snapshots ack. */
 	lastSeq: number;
+	/** The checksum the client predicted for lastSeq (predictionHash), if it sent one. */
+	claim: number | null;
+	/** What this player's last snapshot told them, so the next only carries what changed. */
+	sent: { roster: Map<number, string>; motion: Map<number, string>; life: number; started: boolean };
 	/** The last input queued, to ignore repeats. */
 	lastQueued: number;
 	queue: NetInput[];
@@ -255,24 +264,67 @@ export class GameServer
 		return this.tick % SNAPSHOT_INTERVAL === 0;
 	}
 
+	/**
+	 * This tic's snapshot for one player: only what changed since the last one they were sent (see
+	 * the "snap" message in protocol.ts). Each call assumes the previous one was delivered.
+	 */
 	snapshotFor(id: number): ServerMessage | null
 	{
 		const player = this.players.get(id);
 		if (!player)
 			return null;
-		const players: PlayerSnapshot[] = [...this.players.values()].map((p) =>
+		const sent = player.sent;
+		const roster: PlayerInfo[] = [];
+		const moves: MotionRow[] = [];
+		for (const p of this.players.values())
 		{
-			const pos = p.sim.mover.position;
-			const round = (v: number) => Math.round(v * 1000) / 1000;
-			return {
-				id: p.id, name: p.name, x: round(pos.x), y: round(pos.y), z: round(pos.z), yaw: round(p.sim.yaw), pitch: round(p.sim.pitch),
-				health: p.health, alive: p.sim.alive, weapon: p.sim.weapon.ready?.info.name ?? null, frags: p.frags, deaths: p.deaths,
-				life: p.life, dummy: p.dummy, speed: round(p.sim.mover.horizontalSpeed),
+			const info: PlayerInfo = {
+				id: p.id, name: p.name, frags: p.frags, deaths: p.deaths, life: p.life, alive: p.sim.alive, dummy: p.dummy,
 				lagging: !p.dummy && this.tick - p.lastArrival > LAGGING_TICS,
 			};
-		});
-		const events = player.outbox.splice(0);
-		return { t: "snap", tick: this.tick, ack: player.lastSeq, queued: player.queue.length, queueLow: player.queueLengths.length > 0 ? Math.min(...player.queueLengths) : 0, you: { ...player.sim.save(), health: player.health, armor: player.armor.amount, spawnYaw: player.spawnYaw }, players, taken: [...this.taken.keys()], events };
+			const infoKey = JSON.stringify(info);
+			if (sent.roster.get(p.id) !== infoKey)
+			{
+				sent.roster.set(p.id, infoKey);
+				roster.push(info);
+			}
+			const pos = p.sim.mover.position;
+			const row: MotionRow = [p.id, round3(pos.x), round3(pos.y), round3(pos.z), round3(wrapAngle(p.sim.yaw)), round3(p.sim.pitch), round3(p.sim.mover.horizontalSpeed)];
+			const key = row.join(",");
+			if (sent.motion.get(p.id) !== key)
+			{
+				sent.motion.set(p.id, key);
+				moves.push(row);
+			}
+		}
+		const gone: number[] = [];
+		for (const known of sent.roster.keys())
+		{
+			if (!this.players.has(known))
+			{
+				gone.push(known);
+				sent.roster.delete(known);
+				sent.motion.delete(known);
+			}
+		}
+
+		const state = player.sim.save();
+		const sendState = !sent.started || sent.life !== player.life || player.claim === null || player.claim !== predictionHash(state);
+		sent.started = true;
+		sent.life = player.life;
+		const snap: ServerMessage = {
+			t: "snap", tick: this.tick, ack: player.lastSeq, queued: player.queue.length,
+			queueLow: player.queueLengths.length > 0 ? Math.min(...player.queueLengths) : 0,
+			health: player.health, armor: player.armor.amount,
+			moves, taken: [...this.taken.keys()], events: player.outbox.splice(0),
+		};
+		if (sendState)
+			snap.you = { ...state, spawnYaw: player.spawnYaw };
+		if (roster.length > 0)
+			snap.roster = roster;
+		if (gone.length > 0)
+			snap.gone = gone;
+		return snap;
 	}
 
 	private add(name: string, dummy: boolean): ServerPlayer
@@ -281,7 +333,8 @@ export class GameServer
 		const sim = new PlayerSim(this.game, this.rules, id);
 		const player: ServerPlayer = {
 			id, name, sim, health: sim.maxHealth, armor: { amount: 0, savePercent: 0 }, frags: 0, deaths: 0, life: 0, dummy,
-			respawnAt: 0, primary: null, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], runs: [], views: [], lastArrival: 0, budget: INPUT_BUDGET, outbox: [], home: null,
+			respawnAt: 0, primary: null, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, claim: null,
+			sent: { roster: new Map(), motion: new Map(), life: 0, started: false }, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], runs: [], views: [], lastArrival: 0, budget: INPUT_BUDGET, outbox: [], home: null,
 		};
 		this.players.set(id, player);
 		return player;
@@ -323,6 +376,7 @@ export class GameServer
 	private runInput(player: ServerPlayer, input: NetInput): void
 	{
 		player.lastSeq = input.seq;
+		player.claim = typeof input.hash === "number" ? input.hash : null;
 		// Late compared with this player's usual: held back (a lag switch, or a bad hiccup). Its shots
 		// only get the rewind an on-time input would have had, plus some jitter.
 		const delay = this.tick - input.seq;
@@ -352,7 +406,21 @@ export class GameServer
 		for (const event of player.sim.step(clean, this.arena.world))
 		{
 			if (event.type === "sound")
-				this.broadcast({ e: "sound", p: player.id, name: event.name, channel: event.channel, flags: event.flags, volume: event.volume, attenuation: event.attenuation, pitch: event.pitch }, player);
+			{
+				// A_StartSound's defaults are left out (the client fills them in).
+				const sound: Extract<GameEvent, { e: "sound" }> = { e: "sound", p: player.id, name: event.name };
+				if (event.channel !== 0)
+					sound.channel = event.channel;
+				if (event.flags !== 0)
+					sound.flags = event.flags;
+				if (event.volume !== 1)
+					sound.volume = event.volume;
+				if (event.attenuation !== 1)
+					sound.attenuation = event.attenuation;
+				if (event.pitch !== 0)
+					sound.pitch = event.pitch;
+				this.broadcast(sound, player);
+			}
 			else if (event.type === "hitscan")
 				shots.push(event);
 		}
@@ -390,6 +458,8 @@ export class GameServer
 	private hitscan(shooter: ServerPlayer, shots: HitscanEvent[], viewTick: number): void
 	{
 		const origin = shooter.sim.eye();
+		// Events are only drawn: centimeters are plenty.
+		const from = origin.map(round2) as [number, number, number];
 		const targets = this.targetsAt(shooter, viewTick);
 		const damage = new Map<number, { total: number; points: [number, number, number][] }>();
 		let fired = 0;
@@ -409,10 +479,10 @@ export class GameServer
 					damage.set(result.target, entry);
 				}
 				else if (result.hitWorld)
-					points.push(...result.end.map((v) => Math.round(v * 1000) / 1000));
+					points.push(...result.end.map(round2));
 			});
 			if (points.length > 0)
-				this.broadcast({ e: "impacts", p: shooter.id, from: origin, points, damage: event.bullets[0]?.damage ?? 0 }, shooter);
+				this.broadcast({ e: "impacts", p: shooter.id, from, points, damage: event.bullets[0]?.damage ?? 0 }, shooter);
 		}
 
 		const weapon = shots[0]!.weapon;
@@ -422,9 +492,9 @@ export class GameServer
 			if (!victim || !victim.sim.alive)
 				continue;
 			const amount = Math.round(hit.total);
-			const at = hit.points.reduce((sum, p) => [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]], [0, 0, 0]).map((v) => v / hit.points.length) as [number, number, number];
+			const at = hit.points.reduce((sum, p) => [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]], [0, 0, 0]).map((v) => round2(v / hit.points.length)) as [number, number, number];
 			victim.health -= absorb(victim.armor, amount);
-			this.broadcast({ e: "hit", p: shooter.id, victim: victim.id, at, from: origin, damage: amount, pellets: hit.points.length, of: fired });
+			this.broadcast({ e: "hit", p: shooter.id, victim: victim.id, at, from, damage: amount, pellets: hit.points.length, of: fired });
 			if (victim.health <= 0)
 				this.kill(victim, shooter, weapon);
 		}

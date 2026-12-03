@@ -12,10 +12,11 @@ import { Arena, hidesFaces, isHidden, isLiquid, loadMap, RANGE_MATERIALS } from 
 import { defaultMap, findMap, GameData, mapPath, startingWeapons } from "../shared/game/gamedata";
 import { mapItems } from "../shared/game/items";
 import { loadoutPrimaries } from "../shared/game/loadout";
-import { PlayerSim, predictionMatches, sanitizeInput } from "../shared/game/player";
+import { PlayerSim, predictionHash, predictionMatches, sanitizeInput } from "../shared/game/player";
 import { cycleWeapon as nextWeapon, pickWeapon } from "../shared/game/slots";
 import { traceBullets } from "../shared/game/trace";
 import { GameEvent, NetInput, PlayerSnapshot, PredictedState, RoomRules, ServerMessage } from "../shared/net/protocol";
+import { FullSnapshot, SnapshotReader } from "../shared/net/snapshots";
 import { UNITS_PER_METER } from "../shared/sim/movement";
 import { VisibleFace, visibleFaces } from "../shared/world/csg";
 import { TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
@@ -203,6 +204,7 @@ export async function startGame(): Promise<void>
 	})();
 	hud.hidden = !devHud;
 	let scoreboard: PlayerSnapshot[] = [];
+	let snapshots = new SnapshotReader();
 
 	const remotes = new RemotePlayers(scene, library, () => myId);
 	/** One object per remote player, so their sounds use their own channels. */
@@ -249,10 +251,12 @@ export async function startGame(): Promise<void>
 				inputBatch = message.rules.inputBatch === 1 ? 1 : 2;
 				suicideAllowed = message.rules.suicide === true;
 				started = false;
+				// A new connection's snapshots start from nothing.
+				snapshots = new SnapshotReader();
 				status = connection.label;
 				break;
 			case "snap":
-				snapshot(message);
+				snapshot(snapshots.read(message));
 				break;
 			case "pong":
 				ping = performance.now() - message.time;
@@ -263,7 +267,7 @@ export async function startGame(): Promise<void>
 		}
 	}
 
-	function snapshot(snap: Extract<ServerMessage, { t: "snap" }>): void
+	function snapshot(snap: FullSnapshot): void
 	{
 		if (!me)
 			return;
@@ -286,8 +290,8 @@ export async function startGame(): Promise<void>
 		latestTick = snap.tick;
 		remotes.push(snap.tick, snap.players);
 		scoreboard = snap.players;
-		health = snap.you.health;
-		armor = snap.you.armor;
+		health = snap.health;
+		armor = snap.armor;
 		itemsView.setTaken(snap.taken);
 		for (const event of snap.events)
 			gameEvent(event);
@@ -295,6 +299,9 @@ export async function startGame(): Promise<void>
 		const mine = snap.players.find((p) => p.id === myId);
 		if (!started)
 		{
+			// The first snapshot always carries your state.
+			if (!snap.you)
+				return;
 			me.load(snap.you);
 			started = true;
 			if (mine)
@@ -309,18 +316,20 @@ export async function startGame(): Promise<void>
 			if (seq <= snap.ack)
 				predicted.delete(seq);
 		}
-		if (!guess || !predictionMatches(guess, snap.you))
+		// No state back means the server's matched what we predicted for that input.
+		const server = snap.you;
+		if (server && (!guess || !predictionMatches(guess, server)))
 		{
 			// The server disagrees (a hit we couldn't predict, a dropped input, a respawn): take its
 			// word and replay what it hasn't seen. Effects of the replay were already shown.
 			// Dying, respawning and picking things up are the server's call, not a misprediction;
 			// anything else counts.
-			if (guess && guess.alive === snap.you.alive && !snap.events.some((event) => event.e === "pickup"))
+			if (guess && guess.alive === server.alive && !snap.events.some((event) => event.e === "pickup"))
 			{
 				corrections++;
-				lastMismatch = { ack: snap.ack, predicted: guess, server: snap.you };
+				lastMismatch = { ack: snap.ack, predicted: guess, server };
 			}
-			me.load(snap.you);
+			me.load(server);
 			for (const input of unacked)
 			{
 				me.step(input, arena.world);
@@ -330,8 +339,9 @@ export async function startGame(): Promise<void>
 			eyeCurrent.copy(eyeOf(me));
 		}
 		// After the state is loaded, so the camera jumps to the spawn spot instead of sliding there.
+		// The server sends your state whenever your life changes, spawn facing included.
 		if (mine && mine.life !== myLife)
-			respawned(mine, snap.you.spawnYaw);
+			respawned(mine, snap.you?.spawnYaw ?? player.yaw);
 	}
 
 	/**
@@ -782,7 +792,10 @@ export async function startGame(): Promise<void>
 		deadTics = me.alive ? 0 : deadTics + 1;
 		if (!me.alive)
 			faceKiller(me);
-		predicted.set(input.seq, me.save());
+		const state = me.save();
+		predicted.set(input.seq, state);
+		// The server checks its own state against this and only sends ours back if they differ.
+		input.hash = predictionHash(state);
 		unacked.push(input);
 		outgoing.push(input);
 		if (outgoing.length >= inputBatch)

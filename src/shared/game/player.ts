@@ -195,6 +195,28 @@ export function predictionMatches(a: PredictedState, b: PredictedState): boolean
 }
 
 /**
+ * A checksum of what predictionMatches compares, with positions to the millimeter and velocities
+ * to the centimeter per second. The client sends it with each input; the server sends its own
+ * state back only when its checksum differs. Two states a hair apart can still land on either
+ * side of a rounding step; then the state is sent anyway, and predictionMatches decides.
+ */
+export function predictionHash(state: PredictedState): number
+{
+	const { mover } = state;
+	const v = (u: { x: number; y: number; z: number }, scale: number) => `${Math.round(u.x * scale)},${Math.round(u.y * scale)},${Math.round(u.z * scale)}`;
+	const text = `${state.alive}|${state.moveClass}|${state.heldFromSpawn.fire}|${state.heldFromSpawn.jump}|${mover.onGround}|${mover.jumpLatched}|`
+		+ `${v(mover.position, 1000)}|${v(mover.velocity, 100)}|${JSON.stringify(state.weapon)}`;
+	// FNV-1a, 32 bits.
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++)
+	{
+		hash ^= text.charCodeAt(i);
+		hash = Math.imul(hash, 0x01000193);
+	}
+	return hash >>> 0;
+}
+
+/**
  * Inputs come from the network: clamp them, so a broken or hostile client can't do the impossible.
  * The client runs its own inputs through this too, so its prediction steps with the same values.
  */

@@ -341,10 +341,15 @@ same class in the page, so playing offline tests the netcode too.
   to 4% fast or slow to keep about one input waiting there: enough not to run dry, little enough
   not to add delay. A real backlog (after a hiccup) runs two a tic until it's gone, but never
   more than one a tic on average, so nobody can run faster by sending more.
-- Your own movement and gun are predicted: the client runs each input right away. Every snapshot
-  (35 a second) says which input the server reached and what your state was; if it differs from
-  what the client had at that input, the client takes the server's and replays the rest. The HUD
+- Your own movement and gun are predicted: the client runs each input right away and sends a
+  checksum of the state it predicted along with it. Every snapshot (35 a second) says which input
+  the server reached; if the server's state after that input has a different checksum, the
+  snapshot carries the server's state, and the client takes it and replays the rest. The HUD
   counts these corrections. Normally it stays at 0.
+- Snapshots only carry what changed since the last one: positions of players who moved, and
+  scoreboard entries (name, frags, deaths, alive) that changed. Health and armor always come.
+  Positions are rounded to millimeters, and hit and impact effects to centimeters, since they're
+  only drawn.
 - Everyone else is drawn slightly in the past, between snapshots: one tic plus however much the
   snapshots' arrival jitters, so about 30-50 ms on a steady connection (the HUD shows it). Each
   input says which tic you were looking at, and the server rewinds everyone to it (up to about

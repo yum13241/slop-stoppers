@@ -24,6 +24,11 @@ export interface NetInput
 	/** Index into the player classes: which movement style. */
 	moveClass: number;
 	/**
+	 * A checksum of the client's predicted state after this input (predictionHash). The server
+	 * compares it with its own and only sends your state back when they differ.
+	 */
+	hash?: number;
+	/**
 	 * The server tic the client was drawing everyone else at (fractional, since it interpolates).
 	 * The server rewinds them to it when this tic's shots are traced, so what you hit on your
 	 * screen is what you hit.
@@ -77,19 +82,11 @@ export type ClientMessage =
 	| { t: "input"; inputs: NetInput[] }
 	| { t: "ping"; time: number };
 
-export interface PlayerSnapshot
+/** What changes rarely about a player: sent in the roster, only when something in it changes. */
+export interface PlayerInfo
 {
 	id: number;
 	name: string;
-	/** Feet, meters. Rounded to millimeters: only drawn, never simulated. */
-	x: number;
-	y: number;
-	z: number;
-	yaw: number;
-	pitch: number;
-	health: number;
-	alive: boolean;
-	weapon: string | null;
 	frags: number;
 	deaths: number;
 	/**
@@ -97,16 +94,36 @@ export interface PlayerSnapshot
 	 * not spawned yet (picking a loadout), so not drawn.
 	 */
 	life: number;
+	alive: boolean;
 	dummy: boolean;
-	/** Meters per second, horizontal: picks the walk or idle animation. */
-	speed: number;
 	/** No input from them for a while: frozen on everyone's screen, connection trouble (or a lag switch). */
 	lagging: boolean;
 }
 
+/**
+ * Where a player is, sent only when it changed: id, then feet x, y, z (meters, rounded to
+ * millimeters: only drawn, never simulated), yaw (-pi to pi) and pitch (radians, to a thousandth),
+ * and horizontal speed (meters per second, which picks the walk or idle animation).
+ */
+export type MotionRow = [id: number, x: number, y: number, z: number, yaw: number, pitch: number, speed: number];
+
+/** A player as the client sees them: the roster entry and the latest motion, put together by SnapshotReader. */
+export interface PlayerSnapshot extends PlayerInfo
+{
+	x: number;
+	y: number;
+	z: number;
+	yaw: number;
+	pitch: number;
+	speed: number;
+}
+
 export type GameEvent =
-	/** A weapon sound, from another player (yours you already heard). */
-	| { e: "sound"; p: number; name: string; channel: number; flags: number; volume: number; attenuation: number; pitch: number }
+	/**
+	 * A weapon sound, from another player (yours you already heard). Settings left out are
+	 * A_StartSound's defaults: channel 0, flags 0, volume 1, attenuation 1, pitch 0.
+	 */
+	| { e: "sound"; p: number; name: string; channel?: number; flags?: number; volume?: number; attenuation?: number; pitch?: number }
 	/** Where another player's bullets hit the world: x, y, z per bullet, plus the shot's origin. */
 	| { e: "impacts"; p: number; from: [number, number, number]; points: number[]; damage: number }
 	/**
@@ -134,13 +151,21 @@ export type ServerMessage =
 		 * down its own clock a little to keep this a bit over one: never running dry, never backing up.
 		 */
 		queueLow: number;
+		health: number;
+		armor: number;
 		/**
-		 * Your state right now, for checking your prediction. spawnYaw is where your last spawn spot
-		 * faced: inputs already on their way when you respawned still carry your old aim, so the
-		 * yaw in players can't be trusted for that.
+		 * Your state right now, only when it differs from what your client predicted for `ack` (by
+		 * the input's hash), on your first snapshot, and when you spawn. spawnYaw is where your last
+		 * spawn spot faced: inputs already on their way when you respawned still carry your old
+		 * aim, so your own yaw can't be trusted for that.
 		 */
-		you: PredictedState & { health: number; armor: number; spawnYaw: number };
-		players: PlayerSnapshot[];
+		you?: PredictedState & { spawnYaw: number };
+		/** Players whose roster entry changed (or who joined) since your last snapshot. */
+		roster?: PlayerInfo[];
+		/** Players who left since your last snapshot. */
+		gone?: number[];
+		/** Players whose motion changed since your last snapshot. */
+		moves: MotionRow[];
 		/** The map's items that are taken right now (ids from mapItems), waiting to respawn. */
 		taken: number[];
 		events: GameEvent[];

@@ -199,7 +199,7 @@ describe("items in a room", () =>
 			events.push(...snap.events.filter((e) => e.e === "pickup").map((e) => server.items[(e as { item: number }).item]!.info.name));
 		}
 		expect(events).toEqual(["SS_ArmorLight"]);
-		expect(snap!.you.armor).toBe(100);
+		expect(snap!.armor).toBe(100);
 		expect(snap!.taken).toEqual([0]);
 
 		// Hurt, then back over the health pack.

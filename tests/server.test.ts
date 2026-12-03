@@ -7,6 +7,7 @@ import { PlayerSim, predictionMatches, sanitizeInput } from "../src/shared/game/
 import { GameServer } from "../src/shared/game/server";
 import { NetInput, PredictedState, ServerMessage } from "../src/shared/net/protocol";
 import { joinSpawned } from "./spawn";
+import { FullSnapshot, SnapMessage, SnapshotReader } from "../src/shared/net/snapshots";
 
 const rangeArena = loadMap(readFileSync(join(__dirname, "fixtures/game/maps/range.map"), "utf8"), "range");
 
@@ -24,8 +25,20 @@ function input(seq: number, extra: Partial<NetInput> = {}): NetInput
 	return { seq, forward: 0, side: 0, jump: false, yaw: 0, pitch: 0, fire: false, alt: false, zoom: false, reload: false, moveClass: 0, viewTick: 0, ...extra };
 }
 
-type Snap = Extract<ServerMessage, { t: "snap" }>;
-const snap = (server: GameServer, id: number) => server.snapshotFor(id) as Snap;
+/**
+ * The next snapshot for a player, with everyone filled in. These inputs carry no prediction
+ * checksum, so the server always includes `you`.
+ */
+type Snap = FullSnapshot & { you: NonNullable<FullSnapshot["you"]> };
+const readers = new WeakMap<GameServer, Map<number, SnapshotReader>>();
+function snap(server: GameServer, id: number): Snap
+{
+	const byId = readers.get(server) ?? new Map<number, SnapshotReader>();
+	readers.set(server, byId);
+	const reader = byId.get(id) ?? new SnapshotReader();
+	byId.set(id, reader);
+	return reader.read(server.snapshotFor(id) as SnapMessage) as Snap;
+}
 
 type Internals = { players: Map<number, { sim: PlayerSim; health: number }> };
 const simOf = (server: GameServer, id: number) => (server as unknown as Internals).players.get(id)!;
@@ -251,7 +264,7 @@ describe("game server", () =>
 		// The 1911's first shot is exact: straight down -Z, through where the target was.
 		const result = shooter.tic({ fire: true, viewTick: sawItAt });
 		expect(result.events.filter((e) => e.e === "hit")).toEqual([expect.objectContaining({ damage: 16, pellets: 1, of: 1 })]);
-		expect(snap(server, targetId!).you.health).toBe(100 - 16);
+		expect(snap(server, targetId!).health).toBe(100 - 16);
 
 		// Seen where it is now, the same shot misses.
 		for (let i = 0; i < 20; i++)
@@ -361,7 +374,7 @@ describe("game server", () =>
 			expect(target.tic().you.alive).toBe(false);
 		const after = target.tic({ jump: true });
 		expect(after.you.alive).toBe(true);
-		expect(after.you.health).toBe(100);
+		expect(after.health).toBe(100);
 		expect(after.players.find((p) => p.id === targetId)!.life).toBe(2);
 	});
 
