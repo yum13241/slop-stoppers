@@ -38,7 +38,7 @@ class SS_1911 : SS_Weapon
 			1911Fire A 2 A_Fire1911
 			1911Fire B 5
 			1911Fire C 4
-			1911 A 1 A_ReFire
+			1911 A 2 A_ReFire
 			Goto Ready
 	}
 }
