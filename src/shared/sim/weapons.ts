@@ -220,10 +220,13 @@ export interface WeaponState
 type ActionFn = (user: WeaponUser, args: (Value | undefined)[]) => void;
 
 const ACTIONS = new Map<string, ActionFn>();
+/** Every action's name as written (A_FireBullets), by its lowercase name: for the DECORATE reference. */
+export const WEAPON_ACTION_NAMES: ReadonlyMap<string, string> = new Map<string, string>();
 
 function action(name: string, fn: ActionFn): void
 {
 	ACTIONS.set(name.toLowerCase(), fn);
+	(WEAPON_ACTION_NAMES as Map<string, string>).set(name.toLowerCase(), name);
 }
 
 /**

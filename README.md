@@ -74,6 +74,7 @@ npm run dev:all  # the same, plus the Worker for rooms and hosting (see below)
 npm test           # parsers, weapon sim, game server, collision; content.test.ts checks public/game
 npm run typecheck  # client and Worker
 npm run fgd        # rewrite TrenchBroom's Actors.fgd from DECORATE (npm run dev does it on every edit)
+npm run reference  # rewrite docs/decorate-reference.md from the code (the tests say when it's stale)
 npm run firerate   # every gun's tics between shots (held and tapped), RPM and time to kill
 npm run build      # -> dist/
 npm run worker:dev # build, then Worker + room Durable Object locally on :8787 (serves dist/)
@@ -243,7 +244,9 @@ map range "Firing Range"   // maps/range.map, and the title players see
 
 ## DECORATE dialect
 
-It reads like UZDoom's DECORATE, with these differences.
+It reads like UZDoom's DECORATE, with these differences. Every action (with its parameters),
+property, flag and constant the engine understands is listed in
+[docs/decorate-reference.md](docs/decorate-reference.md), which is written from the code.
 
 What carries over from Doom and UZDoom is what weapon and actor files are written around: tic
 lengths, how states flow (`Goto`, `Loop`, `A_ReFire`, jumps), spread and damage math, armor, and
