@@ -1,6 +1,6 @@
 // Shared tokenizer for the DECORATE-like and MODELDEF-like formats.
 // Tokens remember which line they're on because both formats are partly line-based
-// (an action belongs to a frame only if it's on the same line, like GZDoom).
+// (an action belongs to a frame only if it's on the same line, like UZDoom).
 
 export type TokenKind = "ident" | "number" | "string" | "punct" | "directive" | "eof";
 

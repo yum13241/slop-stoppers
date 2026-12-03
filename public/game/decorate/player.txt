@@ -16,7 +16,7 @@
 // NormalizeMove makes running diagonally no faster than running straight; 0 lets forward and side
 // thrust add up as in Doom.
 //
-// Start items are what every life starts with: the sidearm and its ammo. As in GZDoom, a weapon
+// Start items are what every life starts with: the sidearm and its ammo. As in UZDoom, a weapon
 // comes with its clip loaded but no reserve, so its ammo is listed too. On top of that you get the
 // primary you picked: one of the guns in your weapon slots marked Weapon.Slot Primary, with its
 // Weapon.AmmoGive, as if you'd picked it up. The other classes inherit this; a class that lists any
@@ -47,12 +47,12 @@ Actor SS_Player : PlayerPawn
 }
 
 // Doom (with air control): thrust plus 0.90625 friction per tic, so you run at about 16.7 units
-// per tic (583 per second). Doom had no air control at all, and GZDoom's default sv_aircontrol is
+// per tic (583 per second). Doom had no air control at all, and UZDoom's default sv_aircontrol is
 // 1/256, just enough to jump onto a ledge you're standing next to. This uses 0.25 (Skulltag's
-// default amount of air control) with GZDoom's air friction for that value (DoomAirFriction 0).
-// Gravity is GZDoom's, 1 unit per tic per tic. GZDoom's JumpZ is 8 units per tic, but it moves
+// default amount of air control) with UZDoom's air friction for that value (DoomAirFriction 0).
+// Gravity is UZDoom's, 1 unit per tic per tic. UZDoom's JumpZ is 8 units per tic, but it moves
 // you before applying gravity, so a jump climbs 8+7+...+1 = 36 units; JumpZ 297 gives the same 36
-// (and the same ~0.49 s in the air) on our smooth arc. GZDoom also steps up 24 units in mid-air,
+// (and the same ~0.49 s in the air) on our smooth arc. UZDoom also steps up 24 units in mid-air,
 // so you can jump onto a ledge about 60 units high; StepHeight 24 and AirStepUp do the same here
 // (ours only steps up once you've stopped rising, like Quake 3). In every Doom-style class, air
 // control steers but never raises your speed past running speed.

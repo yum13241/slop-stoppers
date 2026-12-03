@@ -1,5 +1,5 @@
 // SNDINFO-like sound definitions: logical names (what DECORATE plays) mapped to files, plus
-// GZDoom's $random, $alias, $volume, $pitchset, $limit and $attenuation. Files are paths under
+// UZDoom's $random, $alias, $volume, $pitchset, $limit and $attenuation. Files are paths under
 // the game's sounds folder instead of lump names.
 import { DefsError } from "./lexer";
 
@@ -127,7 +127,7 @@ export function parseSndInfo(source: string, file: string): SoundInfo
 		}
 		return def;
 	};
-	// A later definition replaces what an earlier one pointed at, like GZDoom, but keeps settings.
+	// A later definition replaces what an earlier one pointed at, like UZDoom, but keeps settings.
 	const point = (def: SoundDef, target: Pick<SoundDef, "file" | "random" | "alias">, line: number) =>
 	{
 		delete def.file;

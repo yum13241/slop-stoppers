@@ -1,5 +1,5 @@
 // The first-person weapon state machine, shared by client prediction and the server.
-// It follows GZDoom's psprite rules closely (A_WeaponReady sets what's allowed, the next tic
+// It follows UZDoom's psprite rules closely (A_WeaponReady sets what's allowed, the next tic
 // acts on it; A_Raise/A_Lower move the weapon between WEAPONBOTTOM and WEAPONTOP), plus our
 // additions: a switch window that stays open until Ready, RRWM-style clips and reloading, and zoom spread.
 import { ActionSignature, ClassInfo, CompiledState, FunctionInfo, STOP, findState, isDescendant } from "../defs/compile";
@@ -13,13 +13,13 @@ export const WEAPON_BOTTOM = 128;
 /** Twice Doom's 6, so a switch (96 units down, then up) takes about half a second. Units per tic. */
 export const DEFAULT_SWITCH_SPEED = 12;
 /**
- * How far a player's bullet goes before it simply stops existing: GZDoom's PLAYERMISSILERANGE,
+ * How far a player's bullet goes before it simply stops existing: UZDoom's PLAYERMISSILERANGE,
  * A_FireBullets' default (vanilla Doom's MISSILERANGE was 2048). Map units (32 per meter).
  */
 export const MISSILE_RANGE = 8192;
 const UNITS_PER_METER = 32;
 
-// Same values as GZDoom so pasted code keeps working.
+// Same values as UZDoom so pasted code keeps working.
 export const WEAPON_CONSTANTS: ReadonlyMap<string, Value> = new Map<string, Value>([
 	["WRF_NOBOB", 1],
 	["WRF_NOSWITCH", 2],
@@ -182,9 +182,9 @@ export interface PSprite
 	/** Doom units: x is sideways, y is height (WEAPON_TOP when fully raised). */
 	x: number;
 	y: number;
-	/** Not GZDoom's, for 3D viewmodels (A_WeaponPose): forward, away from the camera, in the same units as x. */
+	/** Not UZDoom's, for 3D viewmodels (A_WeaponPose): forward, away from the camera, in the same units as x. */
 	z: number;
-	/** Not GZDoom's, for 3D viewmodels: degrees, set by A_WeaponPose (roll by A_OverlayRotate too). */
+	/** Not UZDoom's, for 3D viewmodels: degrees, set by A_WeaponPose (roll by A_OverlayRotate too). */
 	pitch: number;
 	yaw: number;
 	roll: number;
@@ -226,7 +226,7 @@ function action(name: string, fn: ActionFn): void
 }
 
 /**
- * Parameter names, for named arguments (A_FireBullets(3, 1, 1, 16, flags: 0)). GZDoom's and RRWM's
+ * Parameter names, for named arguments (A_FireBullets(3, 1, 1, 16, flags: 0)). UZDoom's and RRWM's
  * actions use the names from their ZScript declarations. An action missing from here only takes
  * arguments in order.
  */
@@ -262,7 +262,7 @@ const SIGNATURES: Record<string, ActionSignature> = {
 	A_Recoil: { params: ["xyvel"], required: 1 },
 	A_CheckReload: { params: [], required: 0 },
 	A_AlertMonsters: { params: ["maxdist", "flags"], required: 0 },
-	// Not GZDoom's.
+	// Not UZDoom's.
 	A_ZoomToggle: { params: ["zoom"], required: 0 },
 	A_SetSprite: { params: ["sprite"], required: 1 },
 	A_WeaponPose: { params: ["x", "y", "z", "pitch", "yaw", "roll", "flags"], required: 0 },
@@ -283,7 +283,7 @@ export class WeaponUser
 
 	refire = 0;
 	zoomFactor = 1;
-	/** True only on tics where A_WeaponReady ran without WRF_NOBOB, like GZDoom: no bobbing while firing. */
+	/** True only on tics where A_WeaponReady ran without WRF_NOBOB, like UZDoom: no bobbing while firing. */
 	bob = false;
 	/** Tics simulated so far; the client uses it to time model animations exactly. */
 	tics = 0;
@@ -483,7 +483,7 @@ export class WeaponUser
 			this.setState(sprite.state.next);
 	}
 
-	// Ammo. GZDoom's rules: AltFire uses Weapon.AmmoType2/AmmoUse2, and no ammo type means free.
+	// Ammo. UZDoom's rules: AltFire uses Weapon.AmmoType2/AmmoUse2, and no ammo type means free.
 	// RRWM's on top: with a clip, Fire shoots from the clip, and so does AltFire if AmmoType2 is the
 	// same type. The ammo pool is then the reserve that reloads fill the clip from.
 
@@ -700,7 +700,7 @@ export class WeaponUser
 			if (this.ready!.tracksRefire)
 				this.refire = Math.min(this.refire + 1, MAX_REFIRE);
 			this.lastAttack = "fire";
-			// A label goes straight there, as in GZDoom; RRWM's sequence handling is in the default
+			// A label goes straight there, as in UZDoom; RRWM's sequence handling is in the default
 			// attack state (its GetAtkState), so only that path leaves a reload.
 			if (label !== undefined && label !== "")
 			{
@@ -994,7 +994,7 @@ action("A_FireBullets", (user, [spreadH, spreadV, count, damage, _puff, flags, r
 	const base = num(damage, 5);
 	const roll = () => (flagBits & (1 << 16) ? base * user.random.range(1, 3) : base);
 
-	// GZDoom rule: a single bullet is dead accurate on the first shot of a burst (refire == 0);
+	// UZDoom rule: a single bullet is dead accurate on the first shot of a burst (refire == 0);
 	// -1 means one bullet that always gets spread.
 	if ((n === 1 && user.refire === 0) || n === 0)
 		bullets.push({ yaw: 0, pitch: 0, damage: roll() });
@@ -1006,7 +1006,7 @@ action("A_FireBullets", (user, [spreadH, spreadV, count, damage, _puff, flags, r
 			bullets.push({ yaw: (user.random.signed() * h) / 255, pitch: (user.random.signed() * v) / 255, damage: roll() });
 	}
 
-	// GZDoom's 7th argument, else the weapon's Weapon.Range, else GZDoom's PLAYERMISSILERANGE.
+	// UZDoom's 7th argument, else the weapon's Weapon.Range, else UZDoom's PLAYERMISSILERANGE.
 	const units = num(range, num(weapon.info.properties.get("weapon.range")?.[0], MISSILE_RANGE));
 	user.events.push({ type: "hitscan", weapon: weapon.info.name, bullets, alt: user.isFiringAlt, range: units / UNITS_PER_METER });
 	if (!(flagBits & 16))
@@ -1048,7 +1048,7 @@ action("A_JumpIf", (user, [condition, label]) =>
 	if (condition)
 		user.jumpTo(label);
 });
-// GZDoom's: jump if this fire mode can't shoot, counting both the clip and the reserve.
+// UZDoom's: jump if this fire mode can't shoot, counting both the clip and the reserve.
 action("A_JumpIfNoAmmo", (user, [label]) =>
 {
 	const alt = user.isFiringAlt;
@@ -1076,8 +1076,8 @@ const WOF = { KEEPX: 1, KEEPY: 2, ADD: 4, RELATIVE: 16 };
 /** Whether an Overlay action's layer is the weapon: PSP_WEAPON, or 0 for the layer calling it (ours is always the weapon). */
 const isWeaponLayer = (layer: Value | undefined) => layer === undefined || Number(layer) === 0 || Number(layer) === 1;
 
-// GZDoom's A_OverlayOffset, which A_WeaponOffset is for PSP_WEAPON. WOF_RELATIVE turns the offset
-// with the weapon's A_OverlayRotate angle, using GZDoom's formula.
+// UZDoom's A_OverlayOffset, which A_WeaponOffset is for PSP_WEAPON. WOF_RELATIVE turns the offset
+// with the weapon's A_OverlayRotate angle, using UZDoom's formula.
 function overlayOffset(user: WeaponUser, x: number, y: number, flags: number): void
 {
 	if (flags & WOF.KEEPX && flags & WOF.KEEPY)
@@ -1100,7 +1100,7 @@ action("A_OverlayOffset", (user, [layer, x, y, flags]) =>
 	if (isWeaponLayer(layer))
 		overlayOffset(user, num(x, 0), num(y, 32), num(flags, 0));
 });
-// GZDoom's: turns the weapon in the screen's plane, positive counter-clockwise. On a 3D viewmodel
+// UZDoom's: turns the weapon in the screen's plane, positive counter-clockwise. On a 3D viewmodel
 // that's its roll.
 action("A_OverlayRotate", (user, [layer, degrees, flags]) =>
 {
@@ -1108,7 +1108,7 @@ action("A_OverlayRotate", (user, [layer, degrees, flags]) =>
 		user.psprite.roll = (num(flags, 0) & WOF.ADD ? user.psprite.roll : 0) + num(degrees, 0);
 });
 /**
- * Not GZDoom's, for 3D viewmodels: sets the whole pose. x and y are A_WeaponOffset's, z moves the
+ * Not UZDoom's, for 3D viewmodels: sets the whole pose. x and y are A_WeaponOffset's, z moves the
  * gun forward (negative is toward the camera), pitch tips the muzzle up, yaw turns it left, and
  * roll is A_OverlayRotate's. Omitted values reset to rest (0, 32, 0, no rotation). With WOF_ADD
  * the values add to the current pose and omitted ones stay unchanged.
@@ -1135,7 +1135,7 @@ action("A_WeaponPose", (user, [x, y, z, pitch, yaw, roll, flags]) =>
 });
 action("A_SetSprite", (user, [name]) => { user.psprite.sprite = String(name); });
 
-// GZDoom's defaults: CHAN_BODY, full volume, ATTN_NORM, and pitch 0 meaning "as defined".
+// UZDoom's defaults: CHAN_BODY, full volume, ATTN_NORM, and pitch 0 meaning "as defined".
 action("A_StartSound", (user, [name, channel, flags, volume, attenuation, pitch]) =>
 {
 	user.events.push({ type: "sound", name: String(name ?? ""), channel: num(channel, 4), flags: num(flags, 0), volume: num(volume, 1), attenuation: num(attenuation, 1), pitch: num(pitch, 0) || 1 });
@@ -1146,7 +1146,7 @@ action("A_PlaySound", (user, [name, channel, volume, _looping, attenuation, _loc
 	user.events.push({ type: "sound", name: String(name ?? ""), channel: num(channel, 4), flags: 0, volume: num(volume, 1), attenuation: num(attenuation, 1), pitch: num(pitch, 0) || 1 });
 });
 
-// Accepted so GZDoom habits don't spam warnings; they have nothing to do in our game (yet).
+// Accepted so UZDoom habits don't spam warnings; they have nothing to do in our game (yet).
 for (const name of ["A_Light0", "A_Light1", "A_Light2", "A_SetCrosshair", "A_AlertMonsters", "A_Recoil", "A_CheckReload"])
 	action(name, () => {});
 

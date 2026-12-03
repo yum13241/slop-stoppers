@@ -38,7 +38,7 @@ Model AWM
 		expect(findBinding(file.models, "AWM", "AWMScope", "A")?.binding.modelIndex).toBe(-1);
 		expect(findBinding(file.models, "AWM", "AWM", "B")).toBeNull();
 		expect(bolt?.binding.pose).toBeNull();
-		// A FrameIndex with a clip holds one keyframe; GZDoom's form without one is the rest pose.
+		// A FrameIndex with a clip holds one keyframe; UZDoom's form without one is the rest pose.
 		expect(findBinding(file.models, "AWM", "AWMFire", "A")?.binding).toMatchObject({ clip: "FireWOBullet", pose: 6 });
 		expect(findBinding(file.models, "AWM", "AWMFire", "B")?.binding).toMatchObject({ clip: "", pose: null });
 		expect(findBinding(file.models, "AWM", "AWMFire", "A")?.binding.blend).toBe(false);

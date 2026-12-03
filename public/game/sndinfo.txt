@@ -1,4 +1,4 @@
-// Sound definitions, like GZDoom's SNDINFO: a logical name, then a file under sounds/. DECORATE
+// Sound definitions, like UZDoom's SNDINFO: a logical name, then a file under sounds/. DECORATE
 // plays logical names: A_StartSound("weapons/1911/fire", CHAN_WEAPON, CHANF_OVERLAP).
 // The files are cut and converted from the raw downloads by `npm run assets` (see
 // tools/asset-manifest.json); public/game/sounds/CREDITS.json says where each one came from.

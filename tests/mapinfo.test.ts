@@ -21,7 +21,7 @@ describe("MAPINFO", () =>
 		expect(info.warnings).toEqual([]);
 	});
 
-	it("skips GZDoom blocks and properties it doesn't use yet, with warnings", () =>
+	it("skips UZDoom blocks and properties it doesn't use yet, with warnings", () =>
 	{
 		const info = parseMapInfo(`
 			clearepisodes

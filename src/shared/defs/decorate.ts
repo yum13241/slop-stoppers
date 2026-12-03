@@ -150,7 +150,7 @@ function parseClass(stream: TokenStream): ClassDef
 		stream.fail(`'class ${name}' with no parent would be an Object, not an actor; write 'class ${name} : Actor', ': Weapon', ...`);
 	if (stream.acceptWord("replaces"))
 		replaces = stream.expectIdent("the name of the class to replace").text;
-	// GZDoom allows an editor number after the header; we have no editor numbers, so skip it.
+	// UZDoom allows an editor number after the header; we have no editor numbers, so skip it.
 	if (stream.peek().kind === "number")
 		stream.next();
 	stream.acceptWord("native");

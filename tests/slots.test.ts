@@ -79,7 +79,7 @@ describe("Player.StartItem", () =>
 
 describe("weapon slots", () =>
 {
-	it("fills slots from Player.WeaponSlot, then adds SlotNumber weapons by SlotPriority, as GZDoom does", () =>
+	it("fills slots from Player.WeaponSlot, then adds SlotNumber weapons by SlotPriority, as UZDoom does", () =>
 	{
 		const { classes } = compile(`
 			${gun("Fist", "Weapon.SlotNumber 1")}
@@ -120,7 +120,7 @@ describe("weapon slots", () =>
 		expect(() => compile(`Actor P : PlayerPawn { Player.WeaponSlot 2, "Shells" }\nActor Shells : Ammo {}`)).toThrow(/'Shells' isn't a weapon/);
 	});
 
-	it("picks with slot keys and the wheel like GZDoom", () =>
+	it("picks with slot keys and the wheel like UZDoom", () =>
 	{
 		const slots = [[], ["Fist", "Chainsaw"], ["Pistol"], ["Shotgun", "SuperShotgun"], [], [], [], [], [], ["Zero"]];
 		const all = () => true;

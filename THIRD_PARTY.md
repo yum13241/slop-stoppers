@@ -3,7 +3,7 @@
 Slop Stoppers' own code is AGPL-3.0-or-later (see `LICENSE`). Assets are listed in `ASSETS.md`.
 This file records code and designs we took from elsewhere, and on what terms.
 
-## ZMovement (GZDoom mod) by Ivory Duke
+## ZMovement (UZDoom mod) by Ivory Duke
 
 **Thank you my man Ivory.**
 
@@ -57,16 +57,16 @@ original `.MAP` files are test data in `tests/fixtures/quake/`; they aren't part
 Idea only, no code: the soft and hard speed caps applied on each jump (`Player.HopSoftCap`,
 `Player.HopSoftCapKeep`, `Player.HopHardCap`).
 
-## RRWM (GZDoom reloading library)
+## RRWM (UZDoom reloading library)
 
 Idea and naming only, no code: the reloading system in `src/shared/sim/weapons.ts` follows RRWM's
 design (a clip separate from the reserve, reload modes, round-by-round reloads that can be
 interrupted, dry fire states) and keeps its names (`A_ReloadFullClip`, `A_CheckReloadDone`,
 `GetClipAmount()`, `RM_FULLAUTO` and so on), so RRWM-based weapon code reads the same here.
 
-## GZDoom
+## UZDoom (and GZDoom, which it forked)
 
-GPL-3.0-or-later. Doom movement's air friction uses GZDoom's formula for it
+GPL-3.0-or-later. Doom movement's air friction uses UZDoom's formula for it, inherited from GZDoom
 (`1.0004 - 0.0941 * aircontrol`, none at the default 1/256).
 
 Otherwise idea and naming only: the DECORATE and MODELDEF formats, `A_*` action names and `WRF_*`/`FBF_*`

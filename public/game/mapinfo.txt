@@ -1,4 +1,4 @@
-// MAPINFO, in GZDoom's new (ZMAPINFO) format. Only the parts listed here are used so far; GZDoom
+// MAPINFO, in UZDoom's new (ZMAPINFO) format. Only the parts listed here are used so far; UZDoom
 // blocks and properties we don't use yet are skipped with a warning.
 
 gameinfo

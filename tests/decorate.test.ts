@@ -267,7 +267,7 @@ ${extra}
 		return gun.states[findState(gun, "Ready")!]!.actions[0]!.args.map((arg) => (arg === null ? null : arg.kind === "number" ? arg.value : arg.kind));
 	};
 
-	it("puts them in place, ZScript's way, with UZDoom's names for GZDoom's actions", () =>
+	it("puts them in place, ZScript's way, with UZDoom's parameter names", () =>
 	{
 		expect(args("A_WeaponPose(y: 48, pitch: 16)")).toEqual([null, 48, null, 16]);
 		// Plain arguments carry on after a named one.
@@ -311,7 +311,7 @@ describe("0-tic loops", () =>
 	{
 		// A_GunFlash doesn't jump, and an action we don't implement does nothing.
 		expect(() => compile(weapon("A_GunFlash"))).toThrow(/test\.txt:9: 'W': these 0-tic states loop forever/);
-		expect(() => compile(weapon("A_SomethingFromGZDoom"))).toThrow(/loop forever/);
+		expect(() => compile(weapon("A_SomethingFromUZDoom"))).toThrow(/loop forever/);
 		expect(compile(weapon('ResolveState("Ready")')).warnings).toEqual([]);
 		expect(compile(weapon('A_JumpIf(GetClipAmount() == 0, "Ready")')).warnings).toEqual([]);
 	});
@@ -371,7 +371,7 @@ describe("real files", () =>
 		}
 	});
 
-	it("parses sniper.pk3's DECORATE (GZDoom code, tokens hacks and all)", () =>
+	it("parses sniper.pk3's DECORATE (UZDoom code, tokens hacks and all)", () =>
 	{
 		const source = readFileSync(join(__dirname, "fixtures/sniper-pk3-decorate.txt"), "utf8") + "\nActor BulletPuff {}\n";
 		const { classes, warnings } = compile(source);
@@ -381,7 +381,7 @@ describe("real files", () =>
 		// Goto Fire+1 from AltFire lands one state after Fire's first.
 		const altFire = findState(rifle, "AltFire")!;
 		expect(rifle.states[altFire + 1]!.next).toBe(findState(rifle, "Fire")! + 1);
-		// Inventory-token actions are GZDoom-only; they load as warnings, not errors.
+		// Inventory-token actions are UZDoom-only; they load as warnings, not errors.
 		expect(warnings.some((w) => w.includes("A_JumpIfInventory"))).toBe(true);
 	});
 });

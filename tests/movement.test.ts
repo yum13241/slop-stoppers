@@ -291,7 +291,7 @@ describe("Doom movement", () =>
 		expect(speeds(false)).toBeCloseTo(Math.SQRT2, 5);
 	});
 
-	it("jumps onto a ledge about 60 units high, like GZDoom (36-unit jump + 24-unit step)", () =>
+	it("jumps onto a ledge about 60 units high, like UZDoom (36-unit jump + 24-unit step)", () =>
 	{
 		const reaches = (height: number) =>
 		{
@@ -308,7 +308,7 @@ describe("Doom movement", () =>
 		expect(reaches(62)).toBe(false);
 	});
 
-	it("jumps 36 units high, like GZDoom's JumpZ 8", () =>
+	it("jumps 36 units high, like UZDoom's JumpZ 8", () =>
 	{
 		const mover = player("SS_PlayerDoom");
 		mover.tick(input({ jump: true }), flat);

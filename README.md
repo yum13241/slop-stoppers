@@ -14,7 +14,7 @@ npm run dev      # http://localhost:5173
 
 - `/` is the firing range, offline, with practice dummies: click to look, WASD, Space jump,
   **M cycles movement styles**, LMB fire, RMB alt-fire (or zoom), Z zoom, R reload, the number keys
-  (weapon slots, as in GZDoom) or the wheel to switch weapons, Tab scores, H hand, B blood color, **F5 reloads the weapon files and models**
+  (weapon slots, as in UZDoom) or the wheel to switch weapons, Tab scores, H hand, B blood color, **F5 reloads the weapon files and models**
   after you edit them. You join without a body: pick a primary in the loadout menu (its number
   keys, the wheel or a click), then OK (which also grabs the mouse), or fire or jump once the
   mouse is grabbed. The menu comes back each time you die. K is the kill command: you die and
@@ -65,8 +65,8 @@ also needs workerd's install script, which npm held back: run `npm install-scrip
 |---|---|
 | `public/game/decorate.txt` | Root DECORATE file; `#include`s the rest of `public/game/decorate/` |
 | `public/game/modeldef.txt` | Sprite+frame to model+clip mapping, plus the shared color palette |
-| `public/game/sndinfo.txt` | Sound names to files, like GZDoom's SNDINFO |
-| `public/game/mapinfo.txt` | Player classes and the maps rooms can play, like GZDoom's MAPINFO |
+| `public/game/sndinfo.txt` | Sound names to files, like UZDoom's SNDINFO |
+| `public/game/mapinfo.txt` | Player classes and the maps rooms can play, like UZDoom's MAPINFO |
 | `src/shared/defs/` | Tokenizer, DECORATE parser/compiler, MODELDEF, SNDINFO and MAPINFO parsers |
 | `src/shared/sim/weapons.ts` | The weapon state machine (runs on the client and the server) |
 | `src/shared/game/` | The game server, a player's simulation step, hitscan tracing, the arena |
@@ -111,7 +111,7 @@ firing range, the default for now.
 
 ## Items
 
-Items work like GZDoom's, which work like Doom's:
+Items work like UZDoom's, which work like Doom's:
 
 | Base class | Picked up when | Gives |
 |---|---|---|
@@ -122,15 +122,15 @@ Items work like GZDoom's, which work like Doom's:
 | `BackpackItem` | any ammo type is below its max | every ammo type's `Ammo.BackpackAmount` |
 
 - `+INVENTORY.ALWAYSPICKUP` takes the item even when it gives nothing (Doom's soulsphere and bonuses).
-- Taken items come back after `Inventory.RespawnTics` (default 30 s, as in GZDoom).
+- Taken items come back after `Inventory.RespawnTics` (default 30 s, as in UZDoom).
 - Armor absorbs Doom's way: its share of each hit, rounded down, until its points run out. You
   spawn with none.
 - `Inventory.PickupMessage` is shown to whoever picks it up, `Inventory.PickupSound` (a SNDINFO
   name) is played for them.
-- Differences from GZDoom: `BackpackItem` doesn't raise how much ammo you can carry, so it's only
+- Differences from UZDoom: `BackpackItem` doesn't raise how much ammo you can carry, so it's only
   picked up when it gives something. Weapons can't be placed yet (that comes with the Deathmatch
   mode), nor other Inventory classes (`CustomInventory`, powerups).
-- Drawn with the MODELDEF model for the first frame of the class's `Spawn` state, as GZDoom does.
+- Drawn with the MODELDEF model for the first frame of the class's `Spawn` state, as UZDoom does.
   `ROTATING` in the Model block spins it. With no model, a magenta wire box shows where it is.
   For now they're Kenney's crates tinted through MODELDEF's `Material "colormap" Color`.
 
@@ -141,7 +141,7 @@ Each life is your player class's start items (the sidearm and its ammo) plus a p
 - The primaries on offer are the guns in the class's weapon slots with `Weapon.Slot Primary`, in
   slot order. A class's `Player.WeaponSlot` lines can narrow them down.
 - The primary comes as if picked up: its clip loaded, plus `Weapon.AmmoGive` rounds of its
-  `Weapon.AmmoType` and `Weapon.AmmoGive2` of its `Weapon.AmmoType2` (GZDoom's pickup amounts),
+  `Weapon.AmmoType` and `Weapon.AmmoGive2` of its `Weapon.AmmoType2` (UZDoom's pickup amounts),
   up to each ammo's `Inventory.MaxAmount`. You spawn holding it.
 - You join without a body, at a spawn spot, and spawn when you click OK or press fire or jump (no
   wait the first time; after a death, the usual second). Until then other players don't see you.
@@ -153,10 +153,10 @@ Each life is your player class's start items (the sidearm and its ammo) plus a p
 
 ## MAPINFO dialect
 
-`public/game/mapinfo.txt` is GZDoom's MAPINFO in the new (ZMAPINFO) format, with what the game uses so far:
+`public/game/mapinfo.txt` is UZDoom's MAPINFO in the new (ZMAPINFO) format, with what the game uses so far:
 
 ```
-include "mapinfo/more.txt"   // from the game folder, like GZDoom
+include "mapinfo/more.txt"   // from the game folder, like UZDoom
 
 gameinfo
 {
@@ -172,12 +172,12 @@ map range "Firing Range"   // maps/range.map, and the title players see
 - Only maps with a `map` block can be played in rooms, and the first one is the default (offline
   too). A second block for the same map replaces the first.
 - Without `PlayerClasses`, every `PlayerPawn` class is playable. Class names may be unquoted.
-- GZDoom's other blocks (`episode`, `cluster`, `skill`, `DoomEdNums`, ...) and properties we don't
-  use yet are skipped with a warning, so GZDoom MAPINFO loads. Unknown keywords are errors.
+- UZDoom's other blocks (`episode`, `cluster`, `skill`, `DoomEdNums`, ...) and properties we don't
+  use yet are skipped with a warning, so UZDoom MAPINFO loads. Unknown keywords are errors.
 
 ## DECORATE dialect
 
-It reads like GZDoom's DECORATE, with these differences:
+It reads like UZDoom's DECORATE, with these differences:
 
 - A class is written one of two ways:
   - `class SS_AWM : SS_Weapon`, ZScript's header. The parent is required: with none, UZDoom makes
@@ -191,7 +191,7 @@ It reads like GZDoom's DECORATE, with these differences:
   without quotes.
 - Tics run at 35 per second, like Doom.
 - `A_FireBullets(h, v, count, damage)`: the damage is exactly what you write. Add
-  `FBF_DOOMDAMAGE` to the flags for Doom's ×1d3 roll. The first-shot rule is GZDoom's: one bullet
+  `FBF_DOOMDAMAGE` to the flags for Doom's ×1d3 roll. The first-shot rule is UZDoom's: one bullet
   with `refire == 0` is exact, and `-1` bullets always gets spread.
 - Default `A_Raise`/`A_Lower` speed is 12, not Doom's 6, so a full weapon switch takes about half
   a second instead of nearly one.
@@ -201,12 +201,12 @@ It reads like GZDoom's DECORATE, with these differences:
 - `refire` only counts up for weapons that fire single bullets (it's only used for "first shot is
   exact"), and stops at 255.
 - New: `A_ZoomToggle`, `Weapon.ZoomFactor`, `Weapon.ZoomSpread` (spread multiplier while zoomed).
-- `A_WeaponOffset`, `A_OverlayOffset` and `A_OverlayRotate` are GZDoom's, flags included
+- `A_WeaponOffset`, `A_OverlayOffset` and `A_OverlayRotate` are UZDoom's, flags included
   (`WOF_KEEPX`, `WOF_KEEPY`, `WOF_ADD`, `WOF_RELATIVE`). There's only the weapon's layer:
   `PSP_WEAPON` or 0 work, other layers do nothing. `A_OverlayRotate` turns the weapon in the
   screen's plane (positive is counter-clockwise), which on a 3D viewmodel is its roll.
-- Not GZDoom's: `A_WeaponPose(x, y, z, pitch, yaw, roll, flags)` for 3D viewmodels, the whole
-  pose at once (GZDoom only turns 3D weapon models in ZScript, with `ModifyBobLayer3D`). x and y
+- Not UZDoom's: `A_WeaponPose(x, y, z, pitch, yaw, roll, flags)` for 3D viewmodels, the whole
+  pose at once (UZDoom only turns 3D weapon models in ZScript, with `ModifyBobLayer3D`). x and y
   are `A_WeaponOffset`'s, z moves the gun forward (negative pulls it toward you), pitch tips the
   muzzle up, yaw turns it left, roll is `A_OverlayRotate`'s. Omitted values reset to rest (0, 32,
   0, no rotation), so pass the ones that change by name: `A_WeaponPose(y: 48, pitch: 16)`.
@@ -214,7 +214,7 @@ It reads like GZDoom's DECORATE, with these differences:
   omitted ones stay unchanged.
 - Named arguments, in a `class`: `A_FireBullets(3, 1.5, 1, 16, flags: FBF_NORANDOM)`. Same rules as
   UZDoom: only parameters with a default can be named, after all the required ones, in the order
-  they're declared; plain arguments after a named one carry on from there. GZDoom's and RRWM's
+  they're declared; plain arguments after a named one carry on from there. UZDoom's and RRWM's
   actions use the parameter names from their ZScript declarations in UZDoom
   (`A_WeaponOffset(wy: 40)`, `A_AlertMonsters(maxdist: 512)`), which sometimes differ from the
   names in DECORATE documentation. Action functions use their own. Not supported inside
@@ -223,10 +223,10 @@ It reads like GZDoom's DECORATE, with these differences:
   goes two states on (0 doesn't jump). It has to land on the class's own states.
 - New: `A_SetSprite("Name")` swaps the sprite and keeps the frame.
 - `A_StartSound(sound, channel, flags, volume, attenuation, pitch)` and the older `A_PlaySound`
-  work like GZDoom's: a sound on a busy channel cuts off the one playing there, except on
+  work like UZDoom's: a sound on a busy channel cuts off the one playing there, except on
   `CHAN_AUTO` or with `CHANF_OVERLAP`; `CHANF_NOSTOP` skips it instead. Looping isn't supported yet.
-- Bullets stop at GZDoom's `PLAYERMISSILERANGE`, 8192 units (256 m; vanilla Doom's was 2048).
-  `Weapon.Range` changes it per weapon; `A_FireBullets`' 7th argument changes it per shot, like GZDoom.
+- Bullets stop at UZDoom's `PLAYERMISSILERANGE`, 8192 units (256 m; vanilla Doom's was 2048).
+  `Weapon.Range` changes it per weapon; `A_FireBullets`' 7th argument changes it per shot, like UZDoom.
 - New: `Weapon.Falloff near, far, fraction` (meters): full damage up to `near`, blending to
   `fraction` × damage at `far`. A fraction over 1 is reverse falloff (the AWM's damage climbs).
 - Right-click runs `AltFire`; on weapons without one it runs `Zoom` (with `WRF_ALLOWZOOM`).
@@ -237,20 +237,20 @@ It reads like GZDoom's DECORATE, with these differences:
   and `bool` ones convert what's passed. Subclasses inherit them, and a subclass's function with the
   same name replaces its parent's everywhere, even in inherited states (every function acts like
   a ZScript `virtual` one). `A_Jump`/`A_JumpIf` inside one jumps, as it does in a state.
-  States in a base class can't `Goto` a label only the children have (like GZDoom); use
+  States in a base class can't `Goto` a label only the children have (like UZDoom); use
   `ResolveState("Ready")` as the frame's action, as in ZScript: it looks the label up in the
   weapon that's running and jumps there.
 - A loop of 0-tic states that nothing can jump out of (a `Wait` on a 0-tic frame whose action
   doesn't jump) is a load error.
   Calling the wrong number of arguments, a typo in a name, reusing a built-in action's name, or a
   function that ends up calling itself is a load error.
-- GZDoom actions we haven't implemented load as warnings, not errors.
-- `Player.StartItem "Class", amount` works like GZDoom's: what a player spawns with, the amount
+- UZDoom actions we haven't implemented load as warnings, not errors.
+- `Player.StartItem "Class", amount` works like UZDoom's: what a player spawns with, the amount
   defaulting to 1. A weapon comes with a full clip but no reserve, so list its ammo too. A class
   with any start items of its own replaces its parent's whole list. You spawn holding your primary
   (see Loadouts), or with none, the first weapon listed that has ammo. Only weapons and ammo can be start items for now (others warn), and
   a name that isn't an inventory class is a load error.
-- Weapon slots are GZDoom's: `Player.WeaponSlot 3, "SS_IZH43", "SS_Other"` fills a slot for a
+- Weapon slots are UZDoom's: `Player.WeaponSlot 3, "SS_IZH43", "SS_Other"` fills a slot for a
   player class (a child keeps its parent's slots and changes only the ones it sets), then every
   other weapon with `Weapon.SlotNumber` (0 to 9) joins its slot, placed by `Weapon.SlotPriority`
   (lower first; the listed weapons sit between 0 and 1, and the default puts a weapon after them).
@@ -260,7 +260,7 @@ It reads like GZDoom's DECORATE, with these differences:
 
 ## Reloading
 
-Modeled on RRWM, a reloading library for GZDoom weapons, built into `Weapon` instead of a
+Modeled on RRWM, a reloading library for UZDoom weapons, built into `Weapon` instead of a
 `ReloadableWeapon` base class:
 
 - `Weapon.ClipCapacity N` gives a weapon a clip. Without one, it fires straight from the ammo pool,
@@ -340,7 +340,7 @@ state (ours click). Two rules a host will be able to change, on `WeaponUser`:
 - `selectEmpty` (off): whether you can select a weapon with no ammo at all, loaded or in reserve.
   Zandronum has the same as a server option; switching to an empty gun only gets you killed.
 - `autoSwitch` (off): Doom's switch on empty. Firing an empty weapon lowers it and raises the best
-  one with ammo, by GZDoom's `Weapon.SelectionOrder` (lowest first). Off for endless FFA, where
+  one with ammo, by UZDoom's `Weapon.SelectionOrder` (lowest first). Off for endless FFA, where
   you'd rather keep your primary out and go for the ammo box you can see; a Doom-style
   deathmatch would turn it on.
 
@@ -357,10 +357,10 @@ $limit weapons/akm/fire 5               // at most 5 at once; another one stops 
 ```
 
 Also `$alias`, `$volume` and `$attenuation`. Settings on the name you play win over the ones on
-the sound it leads to. Other GZDoom directives load as warnings. A name that refers to a sound
+the sound it leads to. Other UZDoom directives load as warnings. A name that refers to a sound
 that isn't defined is an error when the file loads. Your own weapon's sounds aren't positional;
 everything else comes from where it happened, full volume out to about 6 m and silent past 37 m
-(GZDoom's 200 and 1200 units) at attenuation 1.
+(UZDoom's 200 and 1200 units) at attenuation 1.
 
 The files are cut out of the raw downloads in `sounds/` by `npm run assets` (`tools/convert-sounds.mjs`,
 driven by the `sounds` list in `tools/asset-manifest.json`): trimmed, faded out, mixed to mono,
@@ -376,11 +376,11 @@ movement with `Player.*` properties, in Quake units (32 per meter) per second:
 | `SS_PlayerHybrid` (default) | **HybridMove**: QuakeWorld, plus hold-to-bunnyhop, Quake 3-style stair jumping, and Squake-style speed caps |
 | `SS_PlayerQW` | Plain QuakeWorld: no autojump (jumps buffer like QW's), no caps, no air step-up |
 | `SS_Player` | **Simple**, the parent of the others: snappy Doom movement (friction 0.7, thrust 2.75, 321 ups top speed) where the air works like the ground (`Player.AirControl 1`, `Player.DoomAirFriction 0.7`), with a floaty 48-unit hop |
-| `SS_PlayerDoom` | Doom: `Player.Thrust` plus `Player.DoomFriction` per tic, and air control 0.25 with GZDoom's matching air friction (`Player.DoomAirFriction 0`; GZDoom's default `sv_aircontrol` is 1/256, Doom had none). Jumps like GZDoom: 36 units high, and a 24-unit mid-air step-up reaches ledges about 60 units high |
+| `SS_PlayerDoom` | Doom: `Player.Thrust` plus `Player.DoomFriction` per tic, and air control 0.25 with UZDoom's matching air friction (`Player.DoomAirFriction 0`; UZDoom's default `sv_aircontrol` is 1/256, Doom had none). Jumps like UZDoom: 36 units high, and a 24-unit mid-air step-up reaches ledges about 60 units high |
 
 These classes are presets; every `Player.*` number is meant to become a slider in the host menu.
 
-In the Doom-style classes (Simple and Doom), hopping isn't faster than running: unlike GZDoom or
+In the Doom-style classes (Simple and Doom), hopping isn't faster than running: unlike UZDoom or
 Skulltag, air control only steers, and never raises your speed past running speed. The Quake-style
 classes keep bunnyhopping.
 
@@ -419,8 +419,8 @@ fired.
 
 A clip keeps playing across consecutive frames that name it; otherwise it starts at the given
 tic (default 0). `FrameIndex` with a clip name instead holds one of the clip's keyframes for the
-whole frame, like GZDoom's model frames. With `Blend` it instead moves there through the clip over
+whole frame, like UZDoom's model frames. With `Blend` it instead moves there through the clip over
 the frame's own tics, starting from where the clip was, so DECORATE durations set the speed of each
 part of a clip (the 1911's slide goes back in 2 tics and home in 5).
-GZDoom's own `FrameIndex sprite frame model index`, with no clip, shows the rest pose. The model files' own clips only move parts (bolt handle, slide, shells); whole-gun
+UZDoom's own `FrameIndex sprite frame model index`, with no clip, shows the rest pose. The model files' own clips only move parts (bolt handle, slide, shells); whole-gun
 motion is DECORATE's job via `A_WeaponOffset`/`A_WeaponPose`.

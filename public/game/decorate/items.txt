@@ -1,5 +1,5 @@
 // Items you place in TrenchBroom: each class here shows up in its entity list (the .fgd is made
-// from this file). How they're picked up is GZDoom's (see "Items" in README.md). Numbers are
+// from this file). How they're picked up is UZDoom's (see "Items" in README.md). Numbers are
 // Doom's for now; they respawn 30 s after being taken (Inventory.RespawnTics to change that).
 
 Actor SS_HealthSmall : Health

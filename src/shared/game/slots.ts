@@ -1,5 +1,5 @@
-// Weapon slots, worked out the way GZDoom does (FWeaponSlots::StandardSetup, PickWeapon,
-// PickNextWeapon), so slot setups from GZDoom mods behave the same here:
+// Weapon slots, worked out the way UZDoom does (FWeaponSlots::StandardSetup, PickWeapon,
+// PickNextWeapon), so slot setups from UZDoom mods behave the same here:
 //  1. the player class's Player.WeaponSlot lists fill their slots, in the order written;
 //  2. every other weapon with a Weapon.SlotNumber (0 to 9) joins that slot, placed by
 //     Weapon.SlotPriority: the listed weapons sit between 0 and 1 (evenly spaced), so a priority
@@ -15,7 +15,7 @@ export function weaponSlots(classes: ReadonlyMap<string, ClassInfo>, player: Cla
 	const slots: { name: string; position: number }[][] = player.weaponSlots.map((slot) =>
 	{
 		const weapons = (slot?.weapons ?? []).flatMap((name) => classes.get(name.toLowerCase())?.name ?? []);
-		// FWeaponSlot::SetInitialPositions, in GZDoom's fixed point (65536 is a priority of 1).
+		// FWeaponSlot::SetInitialPositions, in UZDoom's fixed point (65536 is a priority of 1).
 		return weapons.map((name, i) => ({ name, position: weapons.length === 1 ? 0x8000 : Math.trunc(i * 0xff00 / (weapons.length - 1)) + 0x80 }));
 	});
 	const placed = new Set(slots.flat().map((entry) => entry.name.toLowerCase()));
@@ -32,7 +32,7 @@ export function weaponSlots(classes: ReadonlyMap<string, ClassInfo>, player: Cla
 		const priority = Number(info.properties.get("weapon.slotpriority")?.[0] ?? 32767);
 		slots[slot]!.push({ name: info.name, position: Math.trunc(priority * 65536) });
 	}
-	// Array.prototype.sort is stable, like GZDoom's insertion sort.
+	// Array.prototype.sort is stable, like UZDoom's insertion sort.
 	return slots.map((slot) => slot.sort((a, b) => a.position - b.position).map((entry) => entry.name));
 }
 
@@ -50,7 +50,7 @@ export function locateWeapon(slots: WeaponSlots, weapon: string): { slot: number
 }
 
 /**
- * Pressing a slot's key (GZDoom's PickWeapon): with a weapon from that slot out, the one before it
+ * Pressing a slot's key (UZDoom's PickWeapon): with a weapon from that slot out, the one before it
  * in the slot, wrapping around; otherwise the last one in the slot you can use. So in a slot with
  * the shotgun and the super shotgun, the first press gets the super shotgun. `current` is the most
  * recent pick (the weapon being switched to, if any), so pressing a key twice in a row steps twice
@@ -78,7 +78,7 @@ export function pickWeapon(slots: WeaponSlots, slot: number, current: string | n
 }
 
 /**
- * Next or previous weapon (GZDoom's PickNextWeapon and PickPrevWeapon): through the slots in
+ * Next or previous weapon (UZDoom's PickNextWeapon and PickPrevWeapon): through the slots in
  * order, 0 to 9, and through each slot in order, wrapping around. Returns null when no other
  * weapon can be used, or the current one isn't in a slot.
  */

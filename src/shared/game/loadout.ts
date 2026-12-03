@@ -3,7 +3,7 @@
 //  - A class offers every gun in its weapon slots marked "Weapon.Slot Primary", in slot order (the
 //    order the number keys and the wheel go through).
 //  - The primary comes as if picked up: its clip loaded, plus Weapon.AmmoGive rounds of its
-//    Weapon.AmmoType and Weapon.AmmoGive2 of its Weapon.AmmoType2, as GZDoom gives them.
+//    Weapon.AmmoType and Weapon.AmmoGive2 of its Weapon.AmmoType2, as UZDoom gives them.
 //  - A pick the class doesn't offer (or none at all) gets the first gun it does offer.
 import { ClassInfo } from "../defs/compile";
 import { WeaponUser } from "../sim/weapons";

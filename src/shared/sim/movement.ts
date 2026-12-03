@@ -3,13 +3,13 @@
 // "quake" follows Quake's player movement (PM_Friction, PM_Accelerate, PM_AirAccelerate and the
 // jump-before-friction order from QuakeWorld's pmove.c, id Software, GPL-2.0-or-later). With
 // Player.AirWishCap 30 it's QuakeWorld's strafe-jumping; with 0 it's Quake 3's air control.
-// "doom" follows Doom's: thrust plus multiplicative friction, with GZDoom's air control and the air
-// friction GZDoom derives from it, in GZDoom's order (a tic's thrust and friction go by where it
-// started, on the ground or in the air). Unlike GZDoom, thrust never raises your speed past running
+// "doom" follows Doom's: thrust plus multiplicative friction, with UZDoom's air control and the air
+// friction UZDoom derives from it, in UZDoom's order (a tic's thrust and friction go by where it
+// started, on the ground or in the air). Unlike UZDoom, thrust never raises your speed past running
 // speed, so air control only steers and hopping isn't faster than running.
 // Player.AirStepUp works like Quake 3's PM_StepSlideMove in the air: hopping into a step's face lifts
 // you onto it instead of stopping you dead the way QuakeWorld does.
-// Autojump and the hard air-speed cap come from ZMovement, a GZDoom mod by Ivory Duke, who gave
+// Autojump and the hard air-speed cap come from ZMovement, a UZDoom mod by Ivory Duke, who gave
 // permission to use it freely. Thank you my man Ivory. (See THIRD_PARTY.md.)
 // The soft/hard caps applied on each jump work like the Minecraft "Squake" mod's: speed past the
 // soft cap is cut on every hop, so strafe-jumping still pays off but can't run away.
@@ -77,7 +77,7 @@ export interface MoveParams
 	doomFriction: number;
 	airControl: number;
 	/**
-	 * Doom movement's friction per tic in the air. 0 (the default) uses GZDoom's, which comes from
+	 * Doom movement's friction per tic in the air. 0 (the default) uses UZDoom's, which comes from
 	 * airControl: none at 1/256, more as air control goes up.
 	 */
 	doomAirFriction: number;
@@ -210,7 +210,7 @@ export class PlayerMover
 		const moving = wishLength > 0;
 
 		this.onGround = this.groundTrace(world) !== null;
-		// Doom movement thrusts and applies friction as if you're where this tic started (GZDoom
+		// Doom movement thrusts and applies friction as if you're where this tic started (UZDoom
 		// moves you sideways before it moves you up or down): a takeoff tic gets ground thrust and
 		// friction, and a landing tic gets air control and air friction.
 		const grounded = this.onGround;
@@ -264,7 +264,7 @@ export class PlayerMover
 			this.doomFriction(this.lastWish);
 		else
 		{
-			// GZDoom: more air control comes with air friction, so air speed levels off.
+			// UZDoom: more air control comes with air friction, so air speed levels off.
 			const airFriction = p.doomAirFriction > 0 ? p.doomAirFriction
 				: p.airControl <= 1 / 256 ? 1 : 1.0004 - 0.0941 * p.airControl;
 			this.velocity.x *= airFriction;
@@ -349,7 +349,7 @@ export class PlayerMover
 	{
 		const p = this.params;
 		const v = this.velocity;
-		// P_Thrust: thrust is units per tic added per tic; in the air GZDoom scales it by aircontrol.
+		// P_Thrust: thrust is units per tic added per tic; in the air UZDoom scales it by aircontrol.
 		const thrust = p.thrust * TICRATE * (grounded ? 1 : p.airControl);
 		if (moving)
 		{

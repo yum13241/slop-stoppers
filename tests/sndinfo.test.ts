@@ -5,7 +5,7 @@ const first = () => 0;
 
 describe("sndinfo", () =>
 {
-	it("maps names to files, with GZDoom's $random, $alias and settings", () =>
+	it("maps names to files, with UZDoom's $random, $alias and settings", () =>
 	{
 		const info = parseSndInfo(`
 // comment
@@ -44,7 +44,7 @@ $attenuation weapons/pistol 0.5
 		expect(() => parseSndInfo("$random a { b", "s.txt")).toThrow("missing its closing");
 	});
 
-	it("warns about GZDoom directives it doesn't do, and carries on", () =>
+	it("warns about UZDoom directives it doesn't do, and carries on", () =>
 	{
 		const info = parseSndInfo("$rolloff a 100 200\na a.mp3", "s.txt");
 		expect(info.warnings).toEqual(["s.txt:1: $rolloff isn't supported; ignored"]);

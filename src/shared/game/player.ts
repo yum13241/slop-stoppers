@@ -10,7 +10,7 @@ import { GameData } from "./gamedata";
 import { choosePrimary, giveWithAmmo, loadoutPrimaries } from "./loadout";
 import { weaponSlots, WeaponSlots } from "./slots";
 
-/** GZDoom's default Player.MaxHealth. */
+/** UZDoom's default Player.MaxHealth. */
 const DEFAULT_MAX_HEALTH = 100;
 
 export class PlayerSim
@@ -22,7 +22,7 @@ export class PlayerSim
 	moveClass = 0;
 	/**
 	 * The fire or jump press that respawned you would otherwise also shoot, or jump as soon as you
-	 * appear (hold-to-hop jumps on any held jump). Like GZDoom, each is ignored until let go.
+	 * appear (hold-to-hop jumps on any held jump). Like UZDoom, each is ignored until let go.
 	 */
 	heldFromSpawn = { fire: false, jump: false };
 	yaw = 0;
@@ -93,7 +93,7 @@ export class PlayerSim
 			input: { fire: false, altFire: false, zoom: false, reload: false },
 			previousInput: { fire: false, altFire: false, zoom: false, reload: false },
 		});
-		// Like GZDoom, a weapon comes with a full clip but no ammo: that's what the ammo lines are for.
+		// Like UZDoom, a weapon comes with a full clip but no ammo: that's what the ammo lines are for.
 		const weapons: string[] = [];
 		for (const item of this.game.playerClasses[this.moveClass]?.startItems ?? [])
 		{

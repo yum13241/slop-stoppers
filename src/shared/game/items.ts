@@ -1,5 +1,5 @@
 // Items on the map: DECORATE Inventory classes placed in TrenchBroom by class name. The rules for
-// picking them up are GZDoom's (Health, BasicArmorPickup, BasicArmorBonus, Ammo, BackpackItem),
+// picking them up are UZDoom's (Health, BasicArmorPickup, BasicArmorBonus, Ammo, BackpackItem),
 // which are Doom's:
 //  - Health gives Inventory.Amount up to Inventory.MaxAmount (0, the default, means the player's
 //    Player.MaxHealth), and isn't picked up at or above that.
@@ -8,10 +8,10 @@
 //  - BasicArmorBonus adds Armor.SaveAmount points up to Armor.MaxSaveAmount; with no armor, you get
 //    its Armor.SavePercent too.
 //  - Ammo gives Inventory.Amount, up to its Inventory.MaxAmount.
-//  - BackpackItem gives every ammo type its Ammo.BackpackAmount. GZDoom's also raises how much
+//  - BackpackItem gives every ammo type its Ammo.BackpackAmount. UZDoom's also raises how much
 //    ammo you can carry; ours doesn't, and so it's only picked up when it gives something.
 // Anything with +INVENTORY.ALWAYSPICKUP is picked up even when it gives nothing (Doom's bonuses).
-// A taken item comes back after Inventory.RespawnTics (default 30 s, GZDoom's).
+// A taken item comes back after Inventory.RespawnTics (default 30 s, UZDoom's).
 import { ClassInfo, isDescendant } from "../defs/compile";
 import { UNITS_PER_METER } from "../sim/movement";
 import { TICRATE, WeaponUser } from "../sim/weapons";
@@ -48,9 +48,9 @@ export interface Armor
 	savePercent: number;
 }
 
-/** GZDoom's default Inventory.RespawnTics. */
+/** UZDoom's default Inventory.RespawnTics. */
 export const DEFAULT_RESPAWN_TICS = 30 * TICRATE;
-/** GZDoom's Actor defaults, in map units. */
+/** UZDoom's Actor defaults, in map units. */
 const DEFAULT_RADIUS = 20;
 const DEFAULT_HEIGHT = 16;
 /** Doom's P_TouchSpecialThing: an item can be up to 8 units below your feet and still be touched. */
@@ -183,7 +183,7 @@ function give(kind: ItemKind, info: ClassInfo, taker: Taker, classes: ReadonlyMa
 			let gave = false;
 			for (const ammo of classes.values())
 			{
-				// Like GZDoom, only the ammo types themselves, not subclasses that share one's pool.
+				// Like UZDoom, only the ammo types themselves, not subclasses that share one's pool.
 				if (ammo.parent?.name.toLowerCase() === "ammo")
 					gave = giveAmmo(taker.weapon, ammo, numberProperty(ammo, "ammo.backpackamount", 0)) || gave;
 			}
@@ -202,14 +202,14 @@ function giveAmmo(weapon: WeaponUser, ammo: ClassInfo, amount: number): boolean
 	return true;
 }
 
-/** Armor.SavePercent is written as a percentage, as in GZDoom (33.335 for Doom's green armor). */
+/** Armor.SavePercent is written as a percentage, as in UZDoom (33.335 for Doom's green armor). */
 function savePercent(info: ClassInfo): number
 {
 	return Math.min(100, Math.max(0, numberProperty(info, "armor.savepercent", 0))) / 100;
 }
 
 /**
- * Doom's armor (P_DamageMobj, and GZDoom's BasicArmor): it takes its share of the hit, rounded
+ * Doom's armor (P_DamageMobj, and UZDoom's BasicArmor): it takes its share of the hit, rounded
  * down, until it runs out. Returns the damage left for health.
  */
 export function absorb(armor: Armor, damage: number): number

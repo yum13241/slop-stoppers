@@ -63,7 +63,7 @@ const MAX_QUEUE = 35;
 const MAX_REWIND = 12;
 /**
  * Dead players respawn when they press fire or jump, as in Doom's deathmatch, but not for the
- * first second (GZDoom's rule), so the shot you were firing as you died doesn't respawn you.
+ * first second (UZDoom's rule), so the shot you were firing as you died doesn't respawn you.
  * Joining works the same way: you wait at a spawn spot, without a body, until you press fire or
  * jump, so there's time to pick a loadout first.
  */

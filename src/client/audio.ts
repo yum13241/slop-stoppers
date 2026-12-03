@@ -1,14 +1,14 @@
 // Plays SNDINFO sounds through Web Audio. Each sound source (a player, a target) has channels
-// like GZDoom's: a new sound on a busy channel cuts the old one off, except on CHAN_AUTO or with
+// like UZDoom's: a new sound on a busy channel cuts the old one off, except on CHAN_AUTO or with
 // CHANF_OVERLAP. Sounds with a position come from that point in the world; the rest (your own
-// gun) play straight into your ears, as GZDoom does for the local player.
+// gun) play straight into your ears, as UZDoom does for the local player.
 import * as THREE from "three";
 import { resolveSound, SoundInfo } from "../shared/defs/sndinfo";
 import { gameUrl } from "./defs-loader";
 
 const CHANF_NOSTOP = 4096;
 const CHANF_OVERLAP = 8192;
-/** GZDoom at ATTN_NORM: full volume out to 200 units, silent past 1200. In meters. */
+/** UZDoom at ATTN_NORM: full volume out to 200 units, silent past 1200. In meters. */
 const FULL_VOLUME_RANGE = 200 / 32;
 const SILENT_RANGE = 1200 / 32;
 /** Cutting a sound off mid-wave clicks; a short fade doesn't. Seconds. */

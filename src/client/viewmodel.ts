@@ -1,5 +1,5 @@
 // Draws the first-person weapon from the sim's weapon sprite: MODELDEF picks the model and clip
-// for the current sprite+frame, and the sprite's position/rotation move it around like GZDoom
+// for the current sprite+frame, and the sprite's position/rotation move it around like UZDoom
 // moves a HUD sprite (A_Raise/A_Lower, A_WeaponOffset, A_OverlayRotate), plus our A_WeaponPose's
 // depth and turns.
 import * as THREE from "three";

@@ -1,5 +1,5 @@
 // Draws the map's items: each class's model from MODELDEF, picked by the sprite and frame of its
-// Spawn state, as GZDoom does for actors. Taken items are hidden until the server says they're back.
+// Spawn state, as UZDoom does for actors. Taken items are hidden until the server says they're back.
 // With the ROTATING flag in its Model block, an item spins (one turn every two seconds).
 // An item class with no model shows as a magenta wire box of its Radius and Height, so a mapper
 // can still see where it is.

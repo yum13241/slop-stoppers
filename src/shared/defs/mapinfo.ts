@@ -1,4 +1,4 @@
-// A MAPINFO dialect: GZDoom's new (ZMAPINFO) format, with the parts this game uses so far.
+// A MAPINFO dialect: UZDoom's new (ZMAPINFO) format, with the parts this game uses so far.
 //
 //   include "mapinfo/maps.txt"
 //
@@ -12,9 +12,9 @@
 //   }
 //
 // gameinfo's PlayerClasses are the classes players can pick, the first being the default, and
-// AddPlayerClasses adds to the list. GZDoom wants the names quoted; here quotes are optional. Each map block names a map in maps/ (without .map) and gives
-// it a title; only maps listed here can be played in rooms. Blocks GZDoom has that we don't use yet
-// (episode, cluster, skill, ...) and properties we don't know are skipped with a warning, so GZDoom
+// AddPlayerClasses adds to the list. UZDoom wants the names quoted; here quotes are optional. Each map block names a map in maps/ (without .map) and gives
+// it a title; only maps listed here can be played in rooms. Blocks UZDoom has that we don't use yet
+// (episode, cluster, skill, ...) and properties we don't know are skipped with a warning, so UZDoom
 // MAPINFO pasted in still loads.
 import { Value } from "./expr";
 import { DefsError, Token, TokenStream, describe, tokenize } from "./lexer";
@@ -47,12 +47,12 @@ export interface MapInfo
 	warnings: string[];
 }
 
-/** GZDoom blocks we skip whole. Most take a name or number before the braces. */
+/** UZDoom blocks we skip whole. Most take a name or number before the braces. */
 const SKIPPED_BLOCKS = new Set([
 	"episode", "cluster", "skill", "intermission", "automap", "automap_overlay", "doomednums", "spawnnums",
 	"conversationids", "damagetype", "defaultmap", "adddefaultmap", "gamedefaults",
 ]);
-/** GZDoom keywords with no block at all. */
+/** UZDoom keywords with no block at all. */
 const SKIPPED_WORDS = new Set(["clearepisodes", "clearskills"]);
 
 /** Parses a root file and everything it includes. */
@@ -256,7 +256,7 @@ function skipBlock(stream: TokenStream): void
 	}
 }
 
-/** include takes a quoted path, or (as in GZDoom) an unquoted one: everything up to the next space. */
+/** include takes a quoted path, or (as in UZDoom) an unquoted one: everything up to the next space. */
 function readPath(stream: TokenStream): string
 {
 	const first = stream.peek();
@@ -275,7 +275,7 @@ function readPath(stream: TokenStream): string
 	return path;
 }
 
-/** Like GZDoom, include paths start at the game folder (the pk3's root), not the including file's folder. */
+/** Like UZDoom, include paths start at the game folder (the pk3's root), not the including file's folder. */
 function resolvePath(include: string): string
 {
 	const parts: string[] = [];

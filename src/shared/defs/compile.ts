@@ -1,4 +1,4 @@
-// Turns parsed classes into flat state tables the sim can step through, the same way GZDoom
+// Turns parsed classes into flat state tables the sim can step through, the same way UZDoom
 // does: every frame letter becomes its own state, and Loop/Wait/Goto become "next" indices.
 import { ActionCall, ClassDef, DecorateItem, FunctionDef, StateItem, parseDecorate } from "./decorate";
 import { DefsError } from "./lexer";
@@ -40,7 +40,7 @@ export interface StartItem
 	line: number;
 }
 
-/** GZDoom's weapon slots: keys 1 to 9, and 0. */
+/** UZDoom's weapon slots: keys 1 to 9, and 0. */
 export const WEAPON_SLOT_COUNT = 10;
 
 export interface ClassInfo
@@ -61,7 +61,7 @@ export interface ClassInfo
 	 */
 	functions: Map<string, FunctionInfo>;
 	/**
-	 * Player.StartItem lines, in the order written. Like GZDoom, a class with any of its own
+	 * Player.StartItem lines, in the order written. Like UZDoom, a class with any of its own
 	 * replaces its parent's whole list; one with none keeps the parent's.
 	 */
 	startItems: StartItem[];
@@ -81,7 +81,7 @@ export interface CompileResult
 }
 
 /**
- * An action's parameters, for named arguments: UZDoom's own names where the action is GZDoom's.
+ * An action's parameters, for named arguments: UZDoom's own parameter names for its actions.
  * The first `required` have no default. `varargs`: more arguments can follow (A_Jump's labels).
  */
 export interface ActionSignature
@@ -93,13 +93,13 @@ export interface ActionSignature
 
 export interface CompileOptions
 {
-	/** Action names the sim implements (any case). Unknown ones are warnings, so pasted GZDoom code still loads. */
+	/** Action names the sim implements (any case). Unknown ones are warnings, so pasted UZDoom code still loads. */
 	knownActions?: ReadonlyMap<string, ActionSignature | null>;
 	/** Named constants usable in Offset() and property values. */
 	constants?: ReadonlyMap<string, Value>;
 }
 
-// These exist before any game file loads; LightDone is there because so much GZDoom code jumps to it.
+// These exist before any game file loads; LightDone is there because so much UZDoom code jumps to it.
 const BUILTIN_SOURCE = `
 Actor Actor {}
 Actor Inventory : Actor {}
@@ -567,7 +567,7 @@ function checkCall(call: ActionCall, info: ClassInfo, options: CompileOptions, w
 		placeNamedArguments(call, signature!, fail);
 	}
 
-	// GZDoom's argument order; the other way round, the jump never happens.
+	// UZDoom's argument order; the other way round, the jump never happens.
 	if (key === "a_jump" && call.args[0]?.kind === "string")
 		fail(`A_Jump takes the chance first, then the labels: A_Jump(256, "${call.args[0].value}")`);
 	if (!fn)

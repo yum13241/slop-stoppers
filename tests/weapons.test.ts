@@ -417,7 +417,7 @@ class Gun : Weapon
 		expect(user.ready!.clip).toBe(2);
 	});
 
-	it("does GZDoom's A_OverlayOffset and A_OverlayRotate on the weapon layer only, and ResolveState from a base class", () =>
+	it("does UZDoom's A_OverlayOffset and A_OverlayRotate on the weapon layer only, and ResolveState from a base class", () =>
 	{
 		const source = `
 Actor Base : Weapon
@@ -677,7 +677,7 @@ describe("damage over distance", () =>
 
 describe("hitscan range", () =>
 {
-	it("stops bullets at GZDoom's PLAYERMISSILERANGE (8192 units, 256 m) unless told otherwise", () =>
+	it("stops bullets at UZDoom's PLAYERMISSILERANGE (8192 units, 256 m) unless told otherwise", () =>
 	{
 		const user = armed("SS_AWM");
 		const shot = hitscans(run(user, firing, 2))[0]!;

@@ -1,5 +1,5 @@
 // MODELDEF-like mapping from DECORATE sprite+frame to a glTF model and animation clip.
-// Like GZDoom, a class may have several Model blocks (say, one for the first-person view and
+// Like UZDoom, a class may have several Model blocks (say, one for the first-person view and
 // one for the pickup), each with its own placement. Our additions: Material colors, clip-based
 // Frame lines, FrameIndex lines that hold one keyframe of a clip (a pose, no blending),
 // Frame <sprite> <frames> -1 to hide the model and fall back to sprites, and
@@ -162,7 +162,7 @@ function parseBody(stream: TokenStream, def: ModelDef): void
 
 			case "skin":
 			case "surfaceskin":
-				// glTF carries its own textures; accept the line so GZDoom-style files still load.
+				// glTF carries its own textures; accept the line so UZDoom-style files still load.
 				while (stream.onSameLine())
 					stream.next();
 				break;
@@ -217,7 +217,7 @@ function parseBody(stream: TokenStream, def: ModelDef): void
 				break;
 
 			default:
-				// GZDoom flags (INHERITACTORPITCH etc.) are bare words on their own.
+				// UZDoom flags (INHERITACTORPITCH etc.) are bare words on their own.
 				if (/^[A-Z_]+$/.test(keyword.text))
 				{
 					def.flags.add(keyword.text);
@@ -256,7 +256,7 @@ function parseFrame(stream: TokenStream, def: ModelDef, byIndex: boolean): void
 		if (byIndex)
 		{
 			// FrameIndex <sprite> <frames> <model> "clip" <keyframe>: that keyframe of the clip, held.
-			// GZDoom's form without a clip has no glTF meaning; the frame shows the bind pose.
+			// UZDoom's form without a clip has no glTF meaning; the frame shows the bind pose.
 			if (stream.peek().kind === "string")
 			{
 				clip = stream.next().text;
