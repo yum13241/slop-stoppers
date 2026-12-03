@@ -5,6 +5,7 @@ import { Arena } from "../shared/game/arena";
 import { GameData } from "../shared/game/gamedata";
 import { GameServer } from "../shared/game/server";
 import { ClientMessage, RoomRules, ServerMessage } from "../shared/net/protocol";
+import { ServerDecoder, ServerEncoder } from "../shared/net/wire";
 import { TICRATE } from "../shared/sim/weapons";
 
 export interface Connection
@@ -91,7 +92,9 @@ export class SocketConnection implements JoinableConnection
 			for (const data of this.queue.splice(0))
 				this.socket.send(data);
 		});
-		this.socket.addEventListener("message", (e) => this.onMessage(JSON.parse(String(e.data))));
+		this.socket.binaryType = "arraybuffer";
+		const decoder = new ServerDecoder();
+		this.socket.addEventListener("message", (e) => this.onMessage(decoder.decode(e.data as string | ArrayBuffer)));
 		this.socket.addEventListener("close", (e) =>
 		{
 			// Never connected: nothing answers at /room. Under `npm run dev`, Vite passes it on to a
@@ -221,10 +224,14 @@ export class LoopbackConnection implements Connection
 		}
 	}
 
+	/** Encoded and decoded exactly as over a real connection, so anything that doesn't survive it shows up offline too. */
+	private readonly encoder = new ServerEncoder();
+	private readonly decoder = new ServerDecoder();
+
 	private deliver(message: ServerMessage): void
 	{
-		const data = JSON.stringify(message);
-		this.later(() => this.onMessage(JSON.parse(data)));
+		const data = this.encoder.encode(message);
+		this.later(() => this.onMessage(this.decoder.decode(data)));
 	}
 
 	private later(fn: () => void): void

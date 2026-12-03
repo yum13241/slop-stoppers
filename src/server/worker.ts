@@ -9,6 +9,7 @@ import { defaultMap, findMap, loadGameData, mapPath } from "../shared/game/gamed
 import { GameServer } from "../shared/game/server";
 import { ClientMessage, RoomRules, ServerMessage } from "../shared/net/protocol";
 import { HostSignal, JoinerSignal, KEEPALIVE, KEEPALIVE_REPLY, ROOM_CODE, ToHost, ToJoiner } from "../shared/net/signal";
+import { ServerEncoder } from "../shared/net/wire";
 import { TICRATE } from "../shared/sim/weapons";
 
 interface Env
@@ -67,6 +68,8 @@ export default {
 export class Room extends DurableObject<Env>
 {
 	private game: Promise<GameServer> | null = null;
+	/** One per player's connection, for binary snapshots (see wire.ts). They go with the game. */
+	private readonly encoders = new Map<number, ServerEncoder>();
 	private timer: ReturnType<typeof setInterval> | null = null;
 	private nextTic = 0;
 
@@ -132,7 +135,7 @@ export class Room extends DurableObject<Env>
 			return;
 		}
 		for (const reply of (await this.game).receive(id, message))
-			send(socket, reply);
+			send(socket, reply, this.encoderFor(id));
 	}
 
 	override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void>
@@ -153,6 +156,7 @@ export class Room extends DurableObject<Env>
 			return;
 		const game = await this.game;
 		game.leave(id);
+		this.encoders.delete(id);
 		if (game.playerCount === 0)
 		{
 			// Nobody left: stop, and let the next visitor start fresh (with fresh weapon files).
@@ -182,6 +186,14 @@ export class Room extends DurableObject<Env>
 			selectEmpty: rules?.selectEmpty === true, autoSwitch: rules?.autoSwitch === true, dummies: rules?.dummies === true, suicide: rules?.suicide === true,
 			inputBatch: rules?.inputBatch === 1 ? 1 : 2, map: entry.lump,
 		});
+	}
+
+	private encoderFor(id: number): ServerEncoder
+	{
+		let encoder = this.encoders.get(id);
+		if (!encoder)
+			this.encoders.set(id, encoder = new ServerEncoder());
+		return encoder;
 	}
 
 	private startTicking(): void
@@ -214,17 +226,20 @@ export class Room extends DurableObject<Env>
 				const id = (socket.deserializeAttachment() as { id?: number } | null)?.id;
 				const snapshot = id === undefined ? null : game.snapshotFor(id);
 				if (snapshot)
-					send(socket, snapshot);
+					send(socket, snapshot, this.encoderFor(id!));
 			}
 		}
 	}
 }
 
-function send(socket: WebSocket, message: ServerMessage): void
+/** For messages before a player has joined, which are never snapshots. */
+const NO_PLAYER = new ServerEncoder();
+
+function send(socket: WebSocket, message: ServerMessage, encoder = NO_PLAYER): void
 {
 	try
 	{
-		socket.send(JSON.stringify(message));
+		socket.send(encoder.encode(message));
 	}
 	catch
 	{

@@ -9,7 +9,8 @@ import type { GameData } from "../game/gamedata";
 import { PlayerSim, predictionHash, sanitizeInput } from "../game/player";
 import { GameServer } from "../game/server";
 import { TICRATE } from "../sim/weapons";
-import type { NetInput } from "./protocol";
+import type { NetInput, ServerMessage } from "./protocol";
+import { ServerEncoder } from "./wire";
 
 export interface Candidate
 {
@@ -68,7 +69,7 @@ export const DATA_CHANNEL_OVERHEAD = 90;
 /**
  * Runs a room of `players` players for `seconds`, all running around and shooting (and spawning
  * again when they die), and returns how many bytes a second the server sends one player, on
- * average, counting each message's JSON plus DATA_CHANNEL_OVERHEAD. Each player predicts its own
+ * average, counting each message as it goes over the wire (see wire.ts) plus DATA_CHANNEL_OVERHEAD. Each player predicts its own
  * movement as the game's client does, so the server only sends their state back when it has to.
  */
 export function measureRoomTraffic(game: GameData, arena: Arena, players: number, seconds = 2): number
@@ -78,9 +79,14 @@ export function measureRoomTraffic(game: GameData, arena: Arena, players: number
 	const ids: number[] = [];
 	const clients: PlayerSim[] = [];
 	let bytes = 0;
-	const count = (message: unknown) =>
+	const encoders = new Map<number, ServerEncoder>();
+	const send = (id: number) => (message: ServerMessage) =>
 	{
-		bytes += JSON.stringify(message).length + DATA_CHANNEL_OVERHEAD;
+		let encoder = encoders.get(id);
+		if (!encoder)
+			encoders.set(id, encoder = new ServerEncoder());
+		const data = encoder.encode(message);
+		bytes += (typeof data === "string" ? new TextEncoder().encode(data).length : data.length) + DATA_CHANNEL_OVERHEAD;
 	};
 	for (let i = 0; i < players; i++)
 	{
@@ -94,7 +100,7 @@ export function measureRoomTraffic(game: GameData, arena: Arena, players: number
 	{
 		ids.forEach((id, i) =>
 		{
-			server.receive(id, { t: "spawn" }).forEach(count);
+			server.receive(id, { t: "spawn" }).forEach(send(id));
 			const input: NetInput = sanitizeInput({
 				seq: tic, forward: 1, side: tic % 40 < 20 ? 1 : -1, jump: tic % 30 === 0,
 				// Everyone turns at their own pace, so they face (and hit) each other some of the time.
@@ -105,7 +111,7 @@ export function measureRoomTraffic(game: GameData, arena: Arena, players: number
 			const client = clients[i]!;
 			client.step(input, arena.world);
 			input.hash = predictionHash(client.save());
-			server.receive(id, { t: "input", inputs: [input] }).forEach(count);
+			server.receive(id, { t: "input", inputs: [input] }).forEach(send(id));
 		});
 		server.step();
 		if (server.snapshotDue)
@@ -114,7 +120,7 @@ export function measureRoomTraffic(game: GameData, arena: Arena, players: number
 				const snapshot = server.snapshotFor(id);
 				if (!snapshot)
 					continue;
-				count(snapshot);
+				send(id)(snapshot);
 				// Every input has been run by now, so there's nothing to replay.
 				if (snapshot.t === "snap" && snapshot.you)
 					clients[ids.indexOf(id)]!.load(snapshot.you);

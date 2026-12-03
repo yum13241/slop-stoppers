@@ -8,6 +8,7 @@
 // changed and each builds on the last.
 import { ClientMessage, RoomRules, ServerMessage } from "../shared/net/protocol";
 import { HostSignal, ICE_SERVERS, JoinerSignal, KEEPALIVE, KEEPALIVE_MS, ToHost, ToJoiner } from "../shared/net/signal";
+import { ServerDecoder, WireData } from "../shared/net/wire";
 import type { FromWorker, ToWorker } from "./host-worker";
 import { JoinableConnection } from "./net";
 
@@ -131,7 +132,10 @@ export class HostSession
 						this.closePeer(message.peer);
 						break;
 					}
-					channel.send(message.data);
+					if (typeof message.data === "string")
+						channel.send(message.data);
+					else
+						channel.send(message.data);
 				}
 				break;
 			case "drop":
@@ -288,10 +292,13 @@ export class LocalConnection implements JoinableConnection
 		this.stop();
 	}
 
-	deliver(data: string): void
+	/** The host's own player gets the same bytes as everyone else, through the same decoding. */
+	private readonly decoder = new ServerDecoder();
+
+	deliver(data: WireData): void
 	{
 		if (this.closedReason === null)
-			this.onMessage(JSON.parse(data));
+			this.onMessage(this.decoder.decode(data));
 	}
 
 	fail(reason: string): void
@@ -365,7 +372,9 @@ export class HostedConnection implements JoinableConnection
 				this.channel.send(data);
 			this.signal.close(1000, "connected");
 		});
-		this.channel.addEventListener("message", (event) => this.onMessage(JSON.parse(String(event.data))));
+		const decoder = new ServerDecoder();
+		this.channel.binaryType = "arraybuffer";
+		this.channel.addEventListener("message", (event) => this.onMessage(decoder.decode(event.data as string | ArrayBuffer)));
 		this.channel.addEventListener("close", () => this.fail("The host closed the game."));
 		this.timer = setTimeout(() => this.fail(directFailed()), CONNECT_TIMEOUT_MS);
 		addEventListener("pagehide", () => this.close());

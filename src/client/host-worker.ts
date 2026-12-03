@@ -7,6 +7,7 @@ import { defaultMap, findMap, loadGameData, mapPath } from "../shared/game/gamed
 import { GameServer } from "../shared/game/server";
 import { PeerRoom } from "../shared/net/peer-room";
 import { RoomRules, ServerMessage } from "../shared/net/protocol";
+import { ServerEncoder, WireData } from "../shared/net/wire";
 import { TICRATE } from "../shared/sim/weapons";
 import { readGameFile } from "./game-files";
 
@@ -19,10 +20,27 @@ export type FromWorker =
 	/** The room is running; rules.map is the map it plays. */
 	| { t: "ready"; rules: RoomRules }
 	| { t: "failed"; message: string }
-	| { t: "send"; peer: string; data: string }
+	| { t: "send"; peer: string; data: WireData }
 	| { t: "drop"; peer: string; reason: string };
 
-const post = (message: FromWorker) => postMessage(message);
+const post = (message: FromWorker) =>
+{
+	// A binary snapshot's bytes are handed over rather than copied.
+	if (message.t === "send" && typeof message.data !== "string")
+		postMessage(message, { transfer: [message.data.buffer] });
+	else
+		postMessage(message);
+};
+
+/** One per connection, for binary snapshots (see wire.ts). */
+const encoders = new Map<string, ServerEncoder>();
+function encode(peer: string, message: ServerMessage): WireData
+{
+	let encoder = encoders.get(peer);
+	if (!encoder)
+		encoders.set(peer, encoder = new ServerEncoder());
+	return encoder.encode(message);
+}
 
 let room: PeerRoom | null = null;
 /** Messages that came in while the game files were loading. */
@@ -39,8 +57,12 @@ async function start(rules: RoomRules): Promise<void>
 		const roomRules = { ...rules, map: entry.lump };
 		room = new PeerRoom(
 			new GameServer(game, arena, roomRules),
-			(peer: string, message: ServerMessage) => post({ t: "send", peer, data: JSON.stringify(message) }),
-			(peer: string, reason: string) => post({ t: "drop", peer, reason }),
+			(peer: string, message: ServerMessage) => post({ t: "send", peer, data: encode(peer, message) }),
+			(peer: string, reason: string) =>
+			{
+				encoders.delete(peer);
+				post({ t: "drop", peer, reason });
+			},
 		);
 		post({ t: "ready", rules: roomRules });
 		for (const message of waiting.splice(0))
@@ -73,7 +95,10 @@ function handle(message: ToWorker): void
 		room.receive(message.peer, message.data);
 	}
 	else
+	{
 		room.close(message.peer);
+		encoders.delete(message.peer);
+	}
 }
 
 addEventListener("message", (event: MessageEvent<ToWorker>) => handle(event.data));

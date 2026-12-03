@@ -402,7 +402,11 @@ same class in the page, so playing offline tests the netcode too.
 - Snapshots only carry what changed since the last one: positions of players who moved, and
   scoreboard entries (name, frags, deaths, alive) that changed. Health and armor always come.
   Positions are rounded to millimeters, and hit and impact effects to centimeters, since they're
-  only drawn. `/?hostcheck` measures what's left, with everyone running and shooting.
+  only drawn. Snapshots are binary (`src/shared/net/wire.ts`; everything else is JSON text):
+  numbers as small variable-length integers at those precisions, and sound and weapon names sent
+  once per connection, then referred to by number. With everyone running and shooting, a host's
+  upload is about 0.55 Mbit/s for 8 players and 3.8 Mbit/s for 24 (it was 1.65 and 12.9 as JSON).
+  `/?hostcheck` measures it on your map.
 - Everyone else is drawn slightly in the past, between snapshots: one tic plus however much the
   snapshots' arrival jitters, so about 30-50 ms on a steady connection (the HUD shows it). Each
   input says which tic you were looking at, and the server rewinds everyone to it (up to about
