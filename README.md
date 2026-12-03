@@ -24,6 +24,12 @@ npm run dev      # http://localhost:5173
   the default) keeps it inside a box of that shape, centered, so on a wide screen it sits where a
   4:3 screen's edges would be; nothing is stretched. The choice is remembered. It scales with the
   window's height.
+- `/?hostcheck` checks whether players could connect to a game hosted in this browser (hosting from
+  a browser is planned; it isn't playable yet). It asks two public STUN servers (Cloudflare's and
+  Google's) how this computer's address looks from outside: if the router keeps the same public port
+  for both, players can usually connect directly; a different port for each (a symmetric NAT) means
+  most can't. It also shows the public IPv4 and IPv6 addresses, and the upload a host would need for
+  4 to 24 players, measured by running a room of simulated players who all move and shoot.
 - `/?room=CODE&name=You` joins room CODE (4-12 letters or digits); whoever has the code can join.
   The first one in sets the room's rules from their URL: `?map=NAME` (a map listed in
   `mapinfo.txt`; without it, the first one listed there), `?selectempty`, `?autoswitch`, `?dummies`,
@@ -349,7 +355,7 @@ same class in the page, so playing offline tests the netcode too.
 - Snapshots only carry what changed since the last one: positions of players who moved, and
   scoreboard entries (name, frags, deaths, alive) that changed. Health and armor always come.
   Positions are rounded to millimeters, and hit and impact effects to centimeters, since they're
-  only drawn.
+  only drawn. `/?hostcheck` measures what's left, with everyone running and shooting.
 - Everyone else is drawn slightly in the past, between snapshots: one tic plus however much the
   snapshots' arrival jitters, so about 30-50 ms on a steady connection (the HUD shows it). Each
   input says which tic you were looking at, and the server rewinds everyone to it (up to about

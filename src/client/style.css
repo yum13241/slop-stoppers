@@ -31,7 +31,8 @@ html, body
 	pointer-events: none;
 }
 
-#hud[hidden]
+#hud[hidden],
+#hud:empty
 {
 	display: none;
 }
@@ -388,4 +389,66 @@ html, body
 #playhud .scores tr.you
 {
 	color: #ffd84a;
+}
+
+/* The hosting check page (?hostcheck), drawn over the unused canvas. */
+#hostcheck
+{
+	position: fixed;
+	inset: 0;
+	overflow: auto;
+	padding: 32px max(24px, calc(50% - 360px));
+	background: #20242c;
+	font-size: 16px;
+	line-height: 1.5;
+}
+
+#hostcheck h1
+{
+	font-size: 26px;
+	margin: 0 0 12px;
+}
+
+#hostcheck h2
+{
+	font-size: 19px;
+	margin: 28px 0 8px;
+}
+
+#hostcheck .status
+{
+	padding: 10px 14px;
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.06);
+}
+
+#hostcheck .status.good
+{
+	background: rgba(70, 160, 90, 0.25);
+}
+
+#hostcheck .status.bad
+{
+	background: rgba(190, 70, 60, 0.28);
+}
+
+#hostcheck table
+{
+	border-collapse: collapse;
+}
+
+#hostcheck th,
+#hostcheck td
+{
+	padding: 4px 24px 4px 0;
+	text-align: left;
+	font-variant-numeric: tabular-nums;
+}
+
+#hostcheck th
+{
+	font-size: 13px;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: #c8ccd4;
 }
