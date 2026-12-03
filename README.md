@@ -18,7 +18,12 @@ npm run dev      # http://localhost:5173
   after you edit them. You join without a body: pick a primary in the loadout menu (its number
   keys, the wheel or a click), then OK (which also grabs the mouse), or fire or jump once the
   mouse is grabbed. The menu comes back each time you die. K is the kill command: you die and
-  lose a frag, as in Doom.
+  lose a frag, as in Doom. F3 shows the developer overlay (network numbers, movement, every key).
+- The HUD puts health and armor bottom left, the gun and its ammo bottom right, the kill feed top
+  right and other messages top left. `?hudaspect=4:3` (or `5:4`, `16:10`, `16:9`, `21:9`, `full`,
+  the default) keeps it inside a box of that shape, centered, so on a wide screen it sits where a
+  4:3 screen's edges would be; nothing is stretched. The choice is remembered. It scales with the
+  window's height.
 - `/?room=CODE&name=You` joins room CODE (4-12 letters or digits); whoever has the code can join.
   The first one in sets the room's rules from their URL: `?map=NAME` (a map listed in
   `mapinfo.txt`; without it, the first one listed there), `?selectempty`, `?autoswitch`, `?dummies`,

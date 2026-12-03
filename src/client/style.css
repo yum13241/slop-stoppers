@@ -15,15 +15,25 @@ html, body
 	height: 100%;
 }
 
+/* The developer overlay (F3). Hack is listed first for whoever has it installed. */
 #hud
 {
 	position: fixed;
 	left: 12px;
 	top: 10px;
+	z-index: 1;
+	padding: 6px 10px;
+	border-radius: 4px;
+	background: rgba(20, 24, 30, 0.72);
 	white-space: pre;
-	font-family: ui-monospace, monospace;
+	font: 13px/1.45 "Hack Nerd Font Mono", "Hack", ui-monospace, monospace;
 	text-shadow: 0 1px 2px #000;
 	pointer-events: none;
+}
+
+#hud[hidden]
+{
+	display: none;
 }
 
 #labels div
@@ -188,4 +198,194 @@ html, body
 #loadout .always:empty
 {
 	display: none;
+}
+
+/* The play HUD (hud.ts). The frame is the aspect box; sizes are design pixels times --hud-scale. */
+#playhud
+{
+	--hud-scale: 1;
+	--u: calc(var(--hud-scale) * 1px);
+	position: fixed;
+	inset: 0;
+	pointer-events: none;
+	font-family: system-ui, sans-serif;
+	color: #f2f2f2;
+	text-shadow: 0 calc(2 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.85);
+}
+
+/* Over any display the panels set for themselves. */
+#playhud [hidden]
+{
+	display: none !important;
+}
+
+#playhud .frame
+{
+	position: absolute;
+	top: 0;
+	bottom: 0;
+}
+
+#playhud .label
+{
+	font-size: calc(18 * var(--u));
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: #c8ccd4;
+}
+
+#playhud .value
+{
+	font-size: calc(64 * var(--u));
+	font-weight: 700;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+}
+
+#playhud .vitals
+{
+	position: absolute;
+	left: calc(40 * var(--u));
+	bottom: calc(32 * var(--u));
+	display: flex;
+	gap: calc(40 * var(--u));
+}
+
+#playhud .stat
+{
+	display: flex;
+	flex-direction: column;
+}
+
+#playhud .value.low
+{
+	color: #ff5a4a;
+}
+
+#playhud .value.over
+{
+	color: #8fc4ff;
+}
+
+#playhud .value.none
+{
+	color: #8a909a;
+}
+
+#playhud .ammo
+{
+	position: absolute;
+	right: calc(40 * var(--u));
+	bottom: calc(32 * var(--u));
+	text-align: right;
+}
+
+#playhud .ammo .count
+{
+	display: flex;
+	align-items: baseline;
+	justify-content: flex-end;
+	gap: calc(10 * var(--u));
+}
+
+#playhud .ammo .reserve
+{
+	font-size: calc(30 * var(--u));
+	font-weight: 600;
+	color: #c8ccd4;
+	font-variant-numeric: tabular-nums;
+}
+
+#playhud .feed
+{
+	position: absolute;
+	right: calc(40 * var(--u));
+	top: calc(32 * var(--u));
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: calc(4 * var(--u));
+	font-size: calc(20 * var(--u));
+}
+
+#playhud .feed .line
+{
+	padding: calc(3 * var(--u)) calc(10 * var(--u));
+	border-radius: calc(4 * var(--u));
+	background: rgba(20, 24, 30, 0.55);
+}
+
+#playhud .feed .line.mine
+{
+	background: rgba(150, 40, 30, 0.6);
+}
+
+#playhud .feed .weapon
+{
+	margin: 0 calc(10 * var(--u));
+	color: #ffd84a;
+	font-size: calc(16 * var(--u));
+	font-weight: 600;
+}
+
+#playhud .messages
+{
+	position: absolute;
+	left: calc(40 * var(--u));
+	top: calc(32 * var(--u));
+	max-width: 60%;
+	font-size: calc(20 * var(--u));
+}
+
+#playhud .scores
+{
+	position: absolute;
+	left: 50%;
+	top: 18%;
+	transform: translateX(-50%);
+	padding: calc(12 * var(--u)) calc(20 * var(--u));
+	border-radius: calc(6 * var(--u));
+	background: rgba(20, 24, 30, 0.8);
+	font-size: calc(22 * var(--u));
+}
+
+#playhud .scores table
+{
+	border-collapse: collapse;
+	min-width: calc(420 * var(--u));
+}
+
+#playhud .scores th
+{
+	font-size: calc(15 * var(--u));
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: #c8ccd4;
+	text-align: right;
+	padding-bottom: calc(6 * var(--u));
+}
+
+#playhud .scores th:first-child,
+#playhud .scores td.name
+{
+	text-align: left;
+}
+
+#playhud .scores td
+{
+	padding: calc(3 * var(--u)) 0 calc(3 * var(--u)) calc(24 * var(--u));
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+#playhud .scores td.name
+{
+	padding-left: 0;
+}
+
+#playhud .scores tr.you
+{
+	color: #ffd84a;
 }

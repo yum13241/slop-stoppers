@@ -22,6 +22,7 @@ import { TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
 import { SoundPlayer } from "./audio";
 import { GameDefs, loadGameDefs, readGameFile } from "./defs-loader";
 import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
+import { AmmoView, Hud, hudAspect } from "./hud";
 import { ItemsView } from "./items";
 import { LoadoutMenu, savedPrimary } from "./loadout-menu";
 import { ModelLibrary } from "./models";
@@ -183,7 +184,23 @@ export async function startGame(): Promise<void>
 	let queueLow = 1;
 	let clockRate = 1;
 	let latestTick = 0;
-	const killfeed: { text: string; until: number }[] = [];
+	const aspectSetting = hudAspect(params);
+	const playHud = new Hud(aspectSetting);
+	/** A line in the message area (top left), for a few seconds. */
+	const notify = (text: string, seconds = KILLFEED_SECONDS) => playHud.message(text, performance.now() / 1000 + seconds);
+	// The developer overlay (network numbers, movement, keys): F3, remembered.
+	let devHud = (() =>
+	{
+		try
+		{
+			return localStorage.getItem("slopstoppers.devHud") === "1";
+		}
+		catch
+		{
+			return false;
+		}
+	})();
+	hud.hidden = !devHud;
 	let scoreboard: PlayerSnapshot[] = [];
 
 	const remotes = new RemotePlayers(scene, library, () => myId);
@@ -191,14 +208,14 @@ export async function startGame(): Promise<void>
 	const soundSources = new Map<number, object>();
 	let connection = joining ? adopt(joining) : connect(defs);
 	if (joining?.welcome && requestedMap !== null && requestedMap.toLowerCase() !== roomMap.toLowerCase())
-		killfeed.push({ text: `This room plays ${findMap(defs, roomMap)?.title ?? roomMap}: ?map only counts for whoever opens a room, and only maps listed in mapinfo.txt`, until: performance.now() / 1000 + KILLFEED_SECONDS * 2 });
+		notify(`This room plays ${findMap(defs, roomMap)?.title ?? roomMap}: ?map only counts for whoever opens a room, and only maps listed in mapinfo.txt`, KILLFEED_SECONDS * 2);
 
 	/** Offline: a game server in this page. */
 	function connect(game: GameData): Connection
 	{
 		const created = new LoopbackConnection(game, arena, requestedRules, Number(params.get("lag") ?? 0));
 		created.onMessage = (message) => receive(message);
-		created.onClose = (reason) => { status = reason; };
+		created.onClose = (reason) => { status = reason; notify(reason, 60); };
 		created.send({ t: "hello", name, rules: requestedRules, primary: loadout.pick });
 		return created;
 	}
@@ -208,9 +225,12 @@ export async function startGame(): Promise<void>
 	{
 		const created = joined.connection;
 		created.onMessage = (message) => receive(message);
-		created.onClose = (reason) => { status = reason; };
+		created.onClose = (reason) => { status = reason; notify(reason, 60); };
 		if (created.closedReason !== null)
+		{
 			status = created.closedReason;
+			notify(created.closedReason, 60);
+		}
 		const welcome = joined.welcome;
 		// After `connection` is set, which the welcome reads.
 		if (welcome)
@@ -351,9 +371,9 @@ export async function startGame(): Promise<void>
 		return Math.min(latestTick, performance.now() / 1000 / TIC + clockOffset - interpolation);
 	}
 
-	function nameOf(id: number): string
+	function playerName(id: number): string
 	{
-		return id === myId ? "you" : scoreboard.find((p) => p.id === id)?.name ?? `#${id}`;
+		return scoreboard.find((p) => p.id === id)?.name ?? `#${id}`;
 	}
 
 	function gameEvent(event: GameEvent): void
@@ -398,7 +418,7 @@ export async function startGame(): Promise<void>
 				if (!item)
 					break;
 				const message = item.info.properties.get("inventory.pickupmessage")?.[0];
-				killfeed.push({ text: message !== undefined ? String(message) : `picked up ${tagOf(defs.classes, item.info.name)}`, until: now + KILLFEED_SECONDS });
+				notify(message !== undefined ? String(message) : `picked up ${tagOf(defs.classes, item.info.name)}`);
 				const sound = item.info.properties.get("inventory.pickupsound")?.[0];
 				if (sound !== undefined)
 					sounds.play(String(sound));
@@ -407,13 +427,18 @@ export async function startGame(): Promise<void>
 			case "kill":
 				if (event.victim === myId)
 					killer = event.killer === myId ? null : event.killer;
-				killfeed.push({ text: event.killer === event.victim && event.weapon === null ? (event.victim === myId ? "you killed yourself" : `${nameOf(event.victim)} suicides`) : `${nameOf(event.killer)} [${tagOf(defs.classes, event.weapon)}] ${nameOf(event.victim)}`, until: now + KILLFEED_SECONDS });
+				playHud.kill({
+					killer: playerName(event.killer),
+					victim: playerName(event.victim),
+					weapon: event.weapon === null ? null : tagOf(defs.classes, event.weapon),
+					mine: event.killer === myId || event.victim === myId,
+				}, now + KILLFEED_SECONDS);
 				break;
 			case "join":
-				killfeed.push({ text: `${event.name} joined`, until: now + KILLFEED_SECONDS });
+				notify(`${event.name} joined`);
 				break;
 			case "leave":
-				killfeed.push({ text: `${event.name} left`, until: now + KILLFEED_SECONDS });
+				notify(`${event.name} left`);
 				break;
 		}
 	}
@@ -457,12 +482,26 @@ export async function startGame(): Promise<void>
 			if (suicideAllowed)
 				connection.send({ t: "kill" });
 			else
-				killfeed.push({ text: "This room doesn't allow the kill command (?suicide when opening it)", until: performance.now() / 1000 + KILLFEED_SECONDS });
+				notify("This room doesn't allow the kill command (?suicide when opening it)");
 		}
 		if (e.code === "Tab")
 		{
 			e.preventDefault();
 			showScores = true;
+		}
+		if (e.code === "F3")
+		{
+			e.preventDefault();
+			devHud = !devHud;
+			hud.hidden = !devHud;
+			try
+			{
+				localStorage.setItem("slopstoppers.devHud", devHud ? "1" : "0");
+			}
+			catch
+			{
+				// No storage: it still works until the page closes.
+			}
 		}
 		// F5 is "refresh" anyway; offline it restarts the game with the edited weapon files.
 		if (e.code === "F5")
@@ -631,7 +670,7 @@ export async function startGame(): Promise<void>
 		if (room)
 		{
 			// The room's weapons come from the deployment; editing local files would only desync you.
-			killfeed.push({ text: "F5 reloads weapon files offline only; rooms use the deployed ones", until: performance.now() / 1000 + KILLFEED_SECONDS });
+			notify("F5 reloads weapon files offline only; rooms use the deployed ones");
 			return;
 		}
 		try
@@ -652,11 +691,11 @@ export async function startGame(): Promise<void>
 			outgoing = [];
 			predicted.clear();
 			connection = connect(defs);
-			killfeed.push({ text: `reloaded weapon files and models (${defs.warnings.length} warnings)`, until: performance.now() / 1000 + KILLFEED_SECONDS });
+			notify(`reloaded weapon files and models (${defs.warnings.length} warnings)`);
 		}
 		catch (error)
 		{
-			killfeed.push({ text: `reload failed: ${(error as Error).message}`, until: performance.now() / 1000 + KILLFEED_SECONDS });
+			notify(`reload failed: ${(error as Error).message}`);
 			console.error(error);
 		}
 	}
@@ -871,11 +910,22 @@ export async function startGame(): Promise<void>
 		perf?.timer?.end();
 
 		const nowSeconds = now / 1000;
-		while (killfeed.length > 0 && (killfeed[0]!.until < nowSeconds || killfeed.length > 5))
-			killfeed.shift();
-		const text = hudText(me, nowSeconds);
-		if (hud.textContent !== text)
-			hud.textContent = text;
+		if (devHud)
+		{
+			const text = hudText(me);
+			if (hud.textContent !== text)
+				hud.textContent = text;
+		}
+		// Like Doom, health (0) and armor stay up while you're dead; there's nothing to show before
+		// your first life. The gun goes with you.
+		const playing = me !== null && started && me.alive;
+		playHud.update(
+			nowSeconds,
+			me && started && myLife > 0 ? { health: me.alive ? health : 0, maxHealth: me.maxHealth, armor } : null,
+			playing ? ammoView(me!.weapon, defs.classes) : null,
+			showScores ? [...scoreboard].sort((a, b) => b.frags - a.frags || a.deaths - b.deaths)
+				.map((p) => ({ name: p.name, frags: p.frags, deaths: p.deaths, you: p.id === myId, lagging: p.lagging })) : null,
+		);
 		if (me && started && !me.alive)
 			showLoadout(me);
 		else if (loadout.visible)
@@ -896,41 +946,67 @@ export async function startGame(): Promise<void>
 		loadout.show(offered, keys, always, previews, ready ? "or fire or jump" : "", ready);
 	}
 
-	function hudText(sim: PlayerSim | null, now: number): string
+	/**
+	 * The developer overlay (F3): what the play HUD doesn't show. The connection and the clocks,
+	 * rendering, the map, your movement and the gun's state machine, then the keys and any warnings.
+	 */
+	function hudText(sim: PlayerSim | null): string
 	{
-		const net = `${status}   ${room ? `ping ${ping.toFixed(0)} ms   ` : ""}corrections ${corrections}   hits ${hitsConfirmed}/${hitsSeen}   others ${Math.round(interpolation * TIC * 1000)} ms back   your buffer ${serverQueue} (clock ${((clockRate - 1) * 100).toFixed(1)}%)   ${fps.toFixed(0)} fps   ${renderer.info.render.calls} draw calls`;
-		if (!sim || !started)
-			return `${net}\n\nwaiting for the server...`;
-		const user = sim.weapon;
-		const mine = scoreboard.find((p) => p.id === myId);
 		const lines = [
-			net,
-			`${sim.alive ? `health ${health}   armor ${armor}` : myLife === 0 ? "fire or jump to spawn" : deadTics >= RESPAWN_PROMPT_TICS ? "you died: fire or jump to respawn" : "you died"}   frags ${mine?.frags ?? 0}   deaths ${mine?.deaths ?? 0}`,
-			`${tagOf(defs.classes, user.ready?.info.name ?? null)}${user.pending ? ` -> ${tagOf(defs.classes, user.pending.info.name)}` : ""}   ${ammoText(user)}   zoom ${user.zoomFactor.toFixed(1)}x`,
-			`${tagOf(defs.classes, defs.playerClasses[sim.moveClass]?.name ?? null)} movement   ${Math.round(sim.mover.movedSpeed * UNITS_PER_METER)} ups${sim.mover.onGround ? "" : "   (air)"}   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
-			"",
-			...killfeed.filter((k) => k.until >= now).map((k) => k.text),
+			`net     ${status}${room ? `   room ${room}   ping ${ping.toFixed(0)} ms` : ""}   corrections ${corrections}   hits ${hitsConfirmed}/${hitsSeen}`,
+			`clock   tick ${latestTick}   others ${Math.round(interpolation * TIC * 1000)} ms back   your buffer ${serverQueue}   clock ${((clockRate - 1) * 100).toFixed(1)}%`,
+			`render  ${fps.toFixed(0)} fps   ${renderer.info.render.calls} draw calls   ${(renderer.info.render.triangles / 1000).toFixed(1)}k triangles   scale ${renderScale}   hud ${aspectSetting}`,
+			`map     ${arena.name}   ${arena.world.brushes.length} brushes   ${itemsView.items.length} items   ${arena.spawns.length} spawns`,
 		];
-		if (showScores)
+		if (!sim || !started)
+			lines.push("", "waiting for the server...");
+		else
 		{
-			lines.push("", "name                  frags  deaths");
-			for (const p of [...scoreboard].sort((a, b) => b.frags - a.frags || a.deaths - b.deaths))
-				lines.push(`${(p.id === myId ? `${p.name} (you)` : p.name).padEnd(22)}${String(p.frags).padStart(5)}${String(p.deaths).padStart(8)}${p.lagging ? "   lagging" : ""}`);
+			const p = sim.mover.position;
+			lines.push(
+				`move    ${tagOf(defs.classes, defs.playerClasses[sim.moveClass]?.name ?? null)}   ${Math.round(sim.mover.movedSpeed * UNITS_PER_METER)} ups${sim.mover.onGround ? "" : " (air)"}   at ${(p.x * UNITS_PER_METER).toFixed(0)} ${(-p.z * UNITS_PER_METER).toFixed(0)} ${(p.y * UNITS_PER_METER).toFixed(0)} (map units)   life ${myLife}${sim.alive ? "" : " (dead)"}`,
+				`weapon  ${weaponState(sim.weapon)}`,
+				`view    hand ${viewmodel.hand}   blood ${effects.bloodColor}   zoom ${sim.weapon.zoomFactor.toFixed(1)}x`,
+			);
 		}
-		lines.push("", "click to look  WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  0-9 weapon slots  R reload  K kill  Tab scores  H hand  B blood  F5 reload weapon files (offline)", ...defs.warnings.slice(0, 4));
+		lines.push(
+			"",
+			"WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  R reload  0-9/wheel weapons  K kill",
+			"Tab scores  H hand  B blood  F3 this overlay  F5 reload game files (offline)",
+		);
+		if (defs.warnings.length > 0)
+			lines.push("", `${defs.warnings.length} warnings:`, ...defs.warnings.slice(0, 4));
 		return lines.join("\n");
 	}
 }
 
 /** "loaded 1/2   reserve 14" for weapons with a clip (barrels, tube or magazine: "clip" is RRWM's word), else the ammo pool. */
-function ammoText(user: WeaponUser): string
+/** The gun panel: the held gun (and the one coming up), its clip and its reserve. */
+function ammoView(user: WeaponUser, classes: ReadonlyMap<string, ClassInfo>): AmmoView | null
 {
 	const held = user.ready;
+	if (!held)
+		return null;
 	const ammoType = user.property("weapon.ammotype");
-	const pool = ammoType ? user.ammo.get(String(ammoType).toLowerCase()) ?? 0 : "-";
-	if (!held || held.clipCapacity <= 0)
-		return `ammo ${pool}`;
-	return `loaded ${held.clip}/${held.clipCapacity}   reserve ${pool}${held.sequence !== "none" ? ` (${held.sequence})` : ""}`;
+	const reserve = ammoType ? user.ammo.get(String(ammoType).toLowerCase()) ?? 0 : null;
+	return {
+		weapon: tagOf(classes, held.info.name),
+		pending: user.pending ? tagOf(classes, user.pending.info.name) : null,
+		clip: held.clipCapacity > 0 ? { loaded: held.clip, capacity: held.clipCapacity } : null,
+		reserve,
+		reloading: held.sequence !== "none",
+	};
+}
+
+/** The gun's state machine for the overlay: class, frame, tics left, position, and the clip's state. */
+function weaponState(user: WeaponUser): string
+{
+	const held = user.ready;
+	if (!held)
+		return "none";
+	const sprite = user.psprite;
+	const clip = held.clipCapacity > 0 ? `   clip ${held.clip}/${held.clipCapacity}${held.sequence !== "none" ? ` (${held.sequence})` : ""}` : "";
+	return `${held.info.name}${user.pending ? ` -> ${user.pending.info.name}` : ""}   ${sprite.sprite} ${sprite.frame} (${sprite.tics} tics)   y ${sprite.y.toFixed(0)}   refire ${user.refire}${clip}`;
 }
 
 /** The in-game name (Tag) of a class, falling back to its name. */
