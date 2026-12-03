@@ -1,0 +1,88 @@
+// Items you place in TrenchBroom: each class here shows up in its entity list (the .fgd is made
+// from this file). How they're picked up is GZDoom's (see "Items" in README.md). Numbers are
+// Doom's for now; they respawn 30 s after being taken (Inventory.RespawnTics to change that).
+
+Actor SS_HealthSmall : Health
+{
+	Tag "Small Health"
+	Inventory.Amount 10
+	Inventory.PickupMessage "Picked up a small health pack."
+	States
+	{
+		Spawn:
+			HPSM A -1
+			Stop
+	}
+}
+
+Actor SS_HealthLarge : Health
+{
+	Tag "Large Health"
+	Inventory.Amount 25
+	Inventory.PickupMessage "Picked up a large health pack."
+	States
+	{
+		Spawn:
+			HPLG A -1
+			Stop
+	}
+}
+
+// Like Doom's soulsphere: +100, up to 200, and always taken.
+Actor SS_Overheal : Health
+{
+	Tag "Overheal"
+	+INVENTORY.ALWAYSPICKUP
+	Inventory.Amount 100
+	Inventory.MaxAmount 200
+	Inventory.PickupMessage "Overheal!"
+	States
+	{
+		Spawn:
+			OVHL A -1
+			Stop
+	}
+}
+
+// Doom's green armor: 100 points, takes a third of each hit.
+Actor SS_ArmorLight : BasicArmorPickup
+{
+	Tag "Light Armor"
+	Armor.SaveAmount 100
+	Armor.SavePercent 33.335
+	Inventory.PickupMessage "Picked up light armor."
+	States
+	{
+		Spawn:
+			ARLT A -1
+			Stop
+	}
+}
+
+// Doom's blue armor: 200 points, takes half of each hit.
+Actor SS_ArmorHeavy : BasicArmorPickup
+{
+	Tag "Heavy Armor"
+	Armor.SaveAmount 200
+	Armor.SavePercent 50
+	Inventory.PickupMessage "Picked up heavy armor."
+	States
+	{
+		Spawn:
+			ARHV A -1
+			Stop
+	}
+}
+
+// Endless FFA's ammo box: every ammo type gets its Ammo.BackpackAmount (see ammo.txt).
+Actor SS_AmmoBox : BackpackItem
+{
+	Tag "Ammo Box"
+	Inventory.PickupMessage "Picked up an ammo box."
+	States
+	{
+		Spawn:
+			AMBX A -1
+			Stop
+	}
+}

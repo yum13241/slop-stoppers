@@ -11,7 +11,7 @@ let classes: Map<string, ClassInfo>;
 
 beforeAll(async () =>
 {
-	const root = join(__dirname, "../public/game");
+	const root = join(__dirname, "fixtures/game");
 	const defs = await loadDecorate("decorate.txt", async (path) => readFileSync(join(root, path), "utf8"));
 	classes = compileClasses(defs).classes;
 });

@@ -83,19 +83,6 @@ common/caulk
 		expect(arena.spawns[0]!.yaw).toBeCloseTo(0);
 	});
 
-	it("loads every map in public/game/maps cleanly, with somewhere to spawn", () =>
-	{
-		const mapsDir = join(__dirname, "../public/game/maps");
-		const names = readdirSync(mapsDir).filter((name) => name.endsWith(".map"));
-		expect(names).toContain("range.map");
-		for (const name of names)
-		{
-			const arena = loadMap(readFileSync(join(mapsDir, name), "utf8"), name);
-			expect(arena.warnings, name).toEqual([]);
-			expect(arena.world.brushes.length, name).toBeGreaterThan(0);
-			expect(arena.spawns.length, name).toBeGreaterThan(0);
-		}
-	});
 
 	it("knows TrenchBroom's special materials by name, in or out of a folder", () =>
 	{

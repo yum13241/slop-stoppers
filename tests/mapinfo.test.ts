@@ -1,10 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadMapInfo, parseMapInfo } from "../src/shared/defs/mapinfo";
-import { loadMap } from "../src/shared/game/arena";
-import { loadGameData, mapPath } from "../src/shared/game/gamedata";
-import { mapItems } from "../src/shared/game/items";
 
 describe("MAPINFO", () =>
 {
@@ -69,22 +64,4 @@ describe("MAPINFO", () =>
 		await expect(loadMapInfo("mapinfo.txt", async (path) => (path === "mapinfo.txt" ? `include "gone.txt"` : Promise.reject(new Error("no"))))).rejects.toThrow(/mapinfo\.txt:1: can't read included file 'gone\.txt'/);
 	});
 
-	it("lists only maps that exist and load, with every thing in them an item we have, so rooms can play every one", async () =>
-	{
-		const root = join(__dirname, "../public/game");
-		const read = async (path: string) => readFileSync(join(root, path), "utf8");
-		const info = await loadMapInfo("mapinfo.txt", read);
-		const game = await loadGameData(read);
-		expect(info.maps.length).toBeGreaterThan(0);
-		for (const map of info.maps)
-		{
-			const file = join(root, mapPath(map.lump));
-			expect(existsSync(file), `${map.lump}: ${file}`).toBe(true);
-			const arena = loadMap(readFileSync(file, "utf8"), map.lump);
-			expect(arena.warnings, map.lump).toEqual([]);
-			const warnings: string[] = [];
-			mapItems(arena, game.classes, warnings);
-			expect(warnings, map.lump).toEqual([]);
-		}
-	});
 });

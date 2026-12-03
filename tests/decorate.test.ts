@@ -357,9 +357,9 @@ ${end}
 
 describe("real files", () =>
 {
-	it("loads the game's own DECORATE with no warnings", async () =>
+	it("loads a whole game's DECORATE with no warnings", async () =>
 	{
-		const root = join(__dirname, "../public/game");
+		const root = join(__dirname, "fixtures/game");
 		const defs = await loadDecorate("decorate.txt", async (path) => readFileSync(join(root, path), "utf8"));
 		const { classes, warnings } = compileClasses(defs, { knownActions: KNOWN_WEAPON_ACTIONS, constants: WEAPON_CONSTANTS });
 		expect(warnings).toEqual([]);

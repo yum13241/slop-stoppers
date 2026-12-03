@@ -1,0 +1,15 @@
+// MAPINFO, in GZDoom's new (ZMAPINFO) format. Only the parts listed here are used so far; GZDoom
+// blocks and properties we don't use yet are skipped with a warning.
+
+gameinfo
+{
+	// The movement styles players can pick (M cycles through them). The first is the default.
+	PlayerClasses = "SS_PlayerHybrid", "SS_Player", "SS_PlayerDoom", "SS_PlayerQW"
+}
+
+// Maps rooms can play: maps/<name>.map, picked by whoever opens the room with ?map=<name>.
+// The first one listed is the default, offline and in rooms.
+
+map range "Firing Range"
+{
+}

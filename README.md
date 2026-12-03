@@ -37,12 +37,17 @@ npm run dev      # http://localhost:5173
   and `?map=/path/to/file.map` loads any `.map` the dev server can see.
 
 ```sh
-npm test           # parsers, weapon sim, game server, collision
+npm test           # parsers, weapon sim, game server, collision; content.test.ts checks public/game
 npm run typecheck  # client and Worker
 npm run fgd        # rewrite TrenchBroom's Actors.fgd from DECORATE (npm run dev does it on every edit)
 npm run build      # -> dist/
 npm run worker:dev # build, then Worker + room Durable Object locally on :8787 (serves dist/)
 ```
+
+The engine tests run on a frozen copy of the game data in `tests/fixtures/game`, so changing
+numbers or maps in `public/game` doesn't break them. `tests/content.test.ts` checks the real files
+for things that hold whatever the numbers are: everything loads, every gun fires, every map loads,
+everything named exists, and `Actors.fgd` is up to date.
 
 Rooms need the Worker. `npm run worker:dev` serves everything from the last build on :8787. To work
 on the client with hot reload instead, run `npm run worker:watch` and `npx wrangler dev` next to

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { findBinding, parseModelDef } from "../src/shared/defs/modeldef";
 
@@ -66,9 +64,4 @@ Model AWM
 		expect(findBinding(file.models, "X", "1911", "A")?.binding.modelIndex).toBe(0);
 	});
 
-	it("loads the game's modeldef.txt", () =>
-	{
-		const file = parseModelDef(readFileSync(join(__dirname, "../public/game/modeldef.txt"), "utf8"), "modeldef.txt");
-		expect(file.models.map((m) => m.className)).toEqual(["SS_1911", "SS_AWM", "SS_IZH43", "SS_AKM", "SS_MP40", "SS_FAMAS", "SS_SKS", "SS_AmmoBox", "SS_HealthSmall", "SS_HealthLarge", "SS_Overheal", "SS_ArmorLight", "SS_ArmorHeavy"]);
-	});
 });

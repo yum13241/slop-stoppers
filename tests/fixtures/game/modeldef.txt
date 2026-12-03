@@ -1,0 +1,192 @@
+// Maps DECORATE sprite+frame to models, like UZDoom's MODELDEF.
+//
+// Frame <sprite> <frames> <model index> "<clip>" [start tic] [Speed <multiplier>]
+//   "" = bind pose. A clip that's already playing keeps playing across frames that name it;
+//   otherwise it starts from the start tic (0 if omitted). -1 as the model index hides the model.
+// Offsets are meters: x right, y up, z toward the camera (so forward is negative).
+// Offset is where the gun sits when held to the side (the H key in the range shifts it right or
+// left); CenterOffset is used instead when it's centered, Doom/Quake style, tucked lower.
+// Muzzle x y z: one line per barrel, in the model's own meters (before Scale); without any, the
+// muzzle is found from the model. A gun with a clip fires round N from muzzle N mod the number of
+// muzzles, so a double-barrel's barrels flash separately. MuzzleFlash "image" size draws that image
+// (size in meters) at each muzzle that fires; every gun also lights up from its muzzles.
+
+// One palette for every pack, so the 2018 and 2019 Quaternius guns look like they belong together.
+// (The 2018 pack's FBX files lost their colors entirely; these names come from its materials.)
+Material "Wood" Color "B5703A"
+Material "LightWood" Color "C8844A"
+Material "DarkWood" Color "6B3E22"
+Material "Metal" Color "9EA3AD"
+Material "LightMetal" Color "C9CDD4"
+Material "DarkMetal" Color "4A4E57"
+Material "DarkerMetal" Color "33363D"
+Material "Barrel" Color "8A8E96"
+Material "Barrels" Color "8A8E96"
+Material "Black" Color "2A2C31"
+Material "Black2" Color "1E2024"
+Material "Grey" Color "6E727A"
+Material "Green" Color "3B5B3F"
+Material "Magazine" Color "3A3D44"
+Material "Trigger" Color "2A2C31"
+Material "Muzzle" Color "2A2C31"
+Material "Glass" Color "22384F"
+Material "BulletYellow" Color "D9A441"
+Material "BulletOrange" Color "C46B2E"
+Material "BulletRed" Color "A33B32"
+Material "BulletTip" Color "B87333"
+Material "Main" Color "7A6F57"
+Material "MainDark" Color "4F483A"
+Material "MainLight" Color "A39A82"
+
+Model SS_1911
+{
+	Path "models/weapons"
+	Model 0 "1911.glb"
+	Scale 0.9 0.9 0.9
+	Offset 0 -0.10 -0.40
+	CenterOffset 0 -0.15 -0.36
+
+	Frame 1911 A 0 ""
+	// "Slide" is the blowback on its own, but slow (0.2 s back, 0.1 s home). These run it at the
+	// speed of the fire frames instead: back to keyframe 6 over 1911Fire A, home (keyframe 9) over B.
+	FrameIndex 1911Fire A 0 "Slide" 6 Blend
+	FrameIndex 1911Fire B 0 "Slide" 9 Blend
+	Frame 1911Fire C 0 ""
+}
+
+Model SS_AWM
+{
+	Path "models/weapons"
+	Model 0 "awm.glb"
+	Scale 0.5 0.5 0.5
+	Offset 0 -0.12 -0.44
+	CenterOffset 0 -0.17 -0.42
+
+	Frame AWM A 0 ""
+	// The pack calls the bolt cycle "Reload" (it works the handle, tics 1.5-30.6).
+	Frame AWMFire AB 0 "FireWBullet"
+	Frame AWMBolt BCDEFG 0 "Reload" 0 Speed 1.05
+}
+
+Model SS_IZH43
+{
+	Path "models/weapons"
+	Model 0 "izh43.glb"
+	Scale 0.7 0.7 0.7
+	Offset 0 -0.12 -0.36
+	CenterOffset 0 -0.17 -0.34
+	// Left barrel, then right. Round N of the clip fires from muzzle N mod 2, and the clip empties
+	// from the top, so the first barrel to fire is the right one, like a double's front trigger.
+	Muzzle -0.0131 0.052 -0.275
+	Muzzle 0.0131 0.052 -0.275
+	MuzzleFlash "models/sprites/muzzle-flash.png" 0.035
+
+	Frame IZH43 A 0 ""
+	Frame IZH43Fire A 0 ""
+}
+
+Model SS_AKM
+{
+	Path "models/weapons"
+	Model 0 "akm.glb"
+	Scale 0.5 0.5 0.5
+	Offset 0 -0.12 -0.38
+	CenterOffset 0 -0.18 -0.36
+
+	Frame AKM A 0 ""
+	Frame AKMFire A 0 ""
+}
+
+Model SS_MP40
+{
+	Path "models/weapons"
+	Model 0 "mp40.glb"
+	Scale 0.55 0.55 0.55
+	Offset 0 -0.12 -0.35
+	CenterOffset 0 -0.17 -0.33
+
+	Frame MP40 A 0 ""
+	Frame MP40Fire A 0 ""
+}
+
+Model SS_FAMAS
+{
+	Path "models/weapons"
+	Model 0 "famas.glb"
+	Scale 0.55 0.55 0.55
+	Offset 0 -0.12 -0.38
+	CenterOffset 0 -0.17 -0.36
+
+	Frame FAMAS A 0 ""
+	Frame FAMASFire A 0 ""
+}
+
+Model SS_SKS
+{
+	Path "models/weapons"
+	Model 0 "sks.glb"
+	Scale 0.5 0.5 0.5
+	Offset 0 -0.12 -0.44
+	CenterOffset 0 -0.17 -0.42
+
+	Frame SKS A 0 ""
+	// Only the shell-eject part of the clip (it starts at tic 17), sped up for a 12-tic semi-auto.
+	Frame SKSFire A 0 "FireWBullet" 17 Speed 4
+}
+
+// Items, until they get models of their own: Kenney's crates, tinted through their one material
+// ("colormap", a texture the color multiplies). Offsets are meters from the item's bottom center.
+
+Model SS_AmmoBox
+{
+	Path "models/pickups"
+	Model 0 "crate.glb"
+	Scale 0.6 0.6 0.6
+	Frame AMBX A 0 ""
+}
+
+Model SS_HealthSmall
+{
+	Path "models/pickups"
+	Model 0 "crate.glb"
+	Scale 0.5 0.5 0.5
+	Material "colormap" Color "FF6A6A"
+	Frame HPSM A 0 ""
+}
+
+Model SS_HealthLarge
+{
+	Path "models/pickups"
+	Model 0 "crate-medium.glb"
+	Scale 0.6 0.6 0.6
+	Material "colormap" Color "FF6A6A"
+	Frame HPLG A 0 ""
+}
+
+Model SS_Overheal
+{
+	Path "models/pickups"
+	Model 0 "crate.glb"
+	Scale 0.6 0.6 0.6
+	Material "colormap" Color "7FB8FF"
+	ROTATING
+	Frame OVHL A 0 ""
+}
+
+Model SS_ArmorLight
+{
+	Path "models/pickups"
+	Model 0 "crate-wide.glb"
+	Scale 0.6 0.6 0.6
+	Material "colormap" Color "7FE07F"
+	Frame ARLT A 0 ""
+}
+
+Model SS_ArmorHeavy
+{
+	Path "models/pickups"
+	Model 0 "crate-wide.glb"
+	Scale 0.6 0.6 0.6
+	Material "colormap" Color "6F7FFF"
+	Frame ARHV A 0 ""
+}

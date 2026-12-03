@@ -7,14 +7,14 @@ import { PlayerSim, predictionMatches, sanitizeInput } from "../src/shared/game/
 import { GameServer } from "../src/shared/game/server";
 import { NetInput, PredictedState, ServerMessage } from "../src/shared/net/protocol";
 
-const rangeArena = loadMap(readFileSync(join(__dirname, "../public/game/maps/range.map"), "utf8"), "range");
+const rangeArena = loadMap(readFileSync(join(__dirname, "fixtures/game/maps/range.map"), "utf8"), "range");
 
 let game: GameData;
 const rules = { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null };
 
 beforeAll(async () =>
 {
-	const root = join(__dirname, "../public/game");
+	const root = join(__dirname, "fixtures/game");
 	game = await loadGameData(async (path) => readFileSync(join(root, path), "utf8"));
 });
 

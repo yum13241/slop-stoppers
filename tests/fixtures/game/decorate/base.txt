@@ -1,0 +1,33 @@
+class SS_Weapon : Weapon
+{
+	Default
+	{
+		Weapon.Slot Primary
+		Weapon.ZoomFactor 1
+		Weapon.ZoomSpread 1
+		// Weapon.Falloff near, far, fraction (meters): full damage up to near, blending to fraction x
+		// damage at far and beyond. Under 1 is falloff; over 1 is reverse falloff (damage climbs).
+		Weapon.Falloff 1000, 1000, 1
+		// How far bullets go, in map units (32 per meter). GZDoom's PLAYERMISSILERANGE: 8192 units,
+		// 256 m, more than any of our maps' sightlines. A_FireBullets' 7th argument overrides it per shot.
+		Weapon.Range 8192
+		// Which weapon you switch to when you run dry (with auto-switch on): lowest first, like
+		// GZDoom. Ours follow Doom's order by role: the double-barrel like the Super Shotgun (400), the
+		// automatics like the chaingun (700-900), the pistol at 1900, and the sniper last, like the
+		// rocket launcher, because running dry usually happens up close.
+		Weapon.SelectionOrder 3000
+	}
+
+	States
+	{
+		DryFire:
+			#### A 8 A_StartSound("weapons/dryfire", CHAN_AUTO)
+			#### A 0 ResolveState("Ready")
+			Wait
+
+		ReloadDone:
+			#### A 0 A_WeaponPose()
+			#### A 0 ResolveState("Ready")
+			Wait
+	}
+}

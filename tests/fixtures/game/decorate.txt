@@ -1,0 +1,14 @@
+// Root DECORATE file for Slop Stoppers. Classes are namespaced SS_ and named after the real gun;
+// the in-game name is each weapon's Tag. Order matters only in that a parent must be loaded before you read its children.
+
+#include "decorate/base.txt"
+#include "decorate/ammo.txt"
+#include "decorate/player.txt"
+#include "decorate/items.txt"
+#include "decorate/weapons/1911.txt"
+#include "decorate/weapons/awm.txt"
+#include "decorate/weapons/izh43.txt"
+#include "decorate/weapons/akm.txt"
+#include "decorate/weapons/mp40.txt"
+#include "decorate/weapons/famas.txt"
+#include "decorate/weapons/sks.txt"

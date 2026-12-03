@@ -1,0 +1,40 @@
+class SS_MP40 : SS_Weapon
+{
+	Default
+	{
+		Tag "PM12"
+		Weapon.SelectionOrder 800
+		Weapon.SlotNumber 4
+		Weapon.AmmoType "SS_SMGRounds"
+		Weapon.AmmoUse 1
+		Weapon.Falloff 10, 30, 0.35
+	}
+
+	action void A_FireMP40()
+	{
+		A_FireBullets(4, 2.5, 1, 7);
+		A_StartSound("weapons/mp40/fire", CHAN_WEAPON, CHANF_OVERLAP);
+		A_WeaponOffset(0, 35);
+	}
+
+	States
+	{
+		Select:
+			MP40 A 1 A_Raise
+			Wait
+
+		Deselect:
+			MP40 A 1 A_Lower
+			Wait
+
+		Ready:
+			MP40 A 1 A_WeaponReady
+			Loop
+
+		Fire:
+			MP40Fire A 1 A_FireMP40()
+			MP40 A 1 A_WeaponOffset(0, 32)
+			MP40 A 0 A_ReFire
+			Goto Ready
+	}
+}

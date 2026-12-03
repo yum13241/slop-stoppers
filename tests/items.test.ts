@@ -5,7 +5,8 @@ import { compileClasses } from "../src/shared/defs/compile";
 import { parseDecorate } from "../src/shared/defs/decorate";
 import { parseMapInfo } from "../src/shared/defs/mapinfo";
 import { loadMap } from "../src/shared/game/arena";
-import { ACTORS_FGD } from "../src/shared/game/fgd";
+import { actorsFgd } from "../src/shared/game/fgd";
+import { parseModelDef } from "../src/shared/defs/modeldef";
 import { GameData, loadGameData, makeGameData } from "../src/shared/game/gamedata";
 import { absorb, mapItems, pickUp, Taker } from "../src/shared/game/items";
 import { PlayerSim } from "../src/shared/game/player";
@@ -13,7 +14,6 @@ import { GameServer } from "../src/shared/game/server";
 import { NetInput, ServerMessage } from "../src/shared/net/protocol";
 import { SimRandom } from "../src/shared/sim/random";
 import { KNOWN_WEAPON_ACTIONS, WEAPON_CONSTANTS, WeaponUser } from "../src/shared/sim/weapons";
-import { makeActorsFgd } from "../tools/make-fgd";
 
 const SOURCE = `
 Actor Shells : Ammo
@@ -165,7 +165,7 @@ describe("items in a room", () =>
 
 	beforeAll(async () =>
 	{
-		const root = join(__dirname, "../public/game");
+		const root = join(__dirname, "fixtures/game");
 		game = await loadGameData(async (path) => readFileSync(join(root, path), "utf8"));
 	});
 
@@ -214,12 +214,18 @@ describe("items in a room", () =>
 		expect((server.snapshotFor(id) as Snap).taken).toEqual([]);
 	});
 
-	it("keeps Actors.fgd in step with DECORATE (npm run dev or npm run fgd rewrites it)", async () =>
+});
+
+describe("TrenchBroom's Actors.fgd", () =>
+{
+	it("gives each item its size, what it does, and its MODELDEF model", async () =>
 	{
-		const root = join(__dirname, "..");
-		const expected = await makeActorsFgd(root);
-		expect(readFileSync(join(root, ACTORS_FGD), "utf8")).toBe(expected);
-		expect(expected).toContain('model({ "path": "models/pickups/crate-wide.glb", "scale": 19.2 }) = SS_ArmorLight : "Light Armor: 100 armor, absorbs 33.335%"');
+		const root = join(__dirname, "fixtures/game");
+		const game = await loadGameData(async (path) => readFileSync(join(root, path), "utf8"));
+		const fgd = actorsFgd(game, parseModelDef(readFileSync(join(root, "modeldef.txt"), "utf8"), "modeldef.txt").models);
+		expect(fgd).toContain('@PointClass size(-20 -20 0, 20 20 16) color(60 200 90) model({ "path": "models/pickups/crate-wide.glb", "scale": 19.2 }) = SS_ArmorLight : "Light Armor: 100 armor, absorbs 33.335%" [');
+		expect(fgd).toContain('= SS_AmmoBox : "Ammo Box: ammo for every gun (24 SS_PistolRounds, ');
+		expect(fgd).not.toContain("SS_1911");
 	});
 });
 

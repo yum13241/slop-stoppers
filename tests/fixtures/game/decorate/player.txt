@@ -1,0 +1,115 @@
+// Player movement. Speeds and accelerations are in Quake units per second (32 units = 1 meter),
+// so they line up with QuakeWorld/Quake 3 numbers; Doom-only properties are per tic like Doom's.
+// M cycles through the classes listed in mapinfo.txt's PlayerClasses, so you can compare them live.
+// These are all Player.* numbers so they can become host sliders, with these classes as presets.
+
+// SS_Player (Simple) is the parent of the others and holds what they share: body size, step
+// height and jumping. SS_PlayerHybrid (HybridMove) is the default.
+
+// Simple: Your average movement system. Perfect for more casual rooms.
+// Doom movement tuned for a snappy, Shell Shockers-like feel (our own numbers, not Shell's):
+//  - friction 0.7 per tic: you reach 90% of top speed in about 0.2 s and stop just as fast
+//  - thrust 2.75: tops out at about 9.2 units per tic (321 per second), HybridMove's run speed
+//  - the air works like the ground: full air control and the same friction, so you can stop or
+//    turn around mid-jump, and jumping never carries extra momentum
+//  - a floaty hop: about 48 units high (most of your height) and 0.62 s in the air
+// NormalizeMove makes running diagonally no faster than running straight; 0 lets forward and side
+// thrust add up as in Doom.
+//
+// Start items: every gun until there are pickups, and a full reserve for each (their ammo's
+// MaxAmount). As in GZDoom, a weapon comes with its clip loaded but no reserve, so each ammo type
+// is listed too, and you spawn holding the first weapon listed that has ammo. The others inherit this;
+// a class that lists any start items of its own replaces it.
+Actor SS_Player : PlayerPawn
+{
+	Tag "Simple"
+	Player.StartItem "SS_1911"
+	Player.StartItem "SS_AKM"
+	Player.StartItem "SS_IZH43"
+	Player.StartItem "SS_MP40"
+	Player.StartItem "SS_FAMAS"
+	Player.StartItem "SS_SKS"
+	Player.StartItem "SS_AWM"
+	Player.StartItem "SS_PistolRounds", 96
+	Player.StartItem "SS_RifleRounds", 180
+	Player.StartItem "SS_SMGRounds", 240
+	Player.StartItem "SS_BoltRounds", 25
+	Player.StartItem "SS_SKSRounds", 50
+	Player.StartItem "SS_Shells", 40
+	Player.MoveType "Doom"
+	Player.Thrust 2.75
+	Player.DoomFriction 0.7
+	Player.AirControl 1
+	Player.DoomAirFriction 0.7
+	Player.NormalizeMove 1
+	Player.Gravity 1000
+	Player.JumpZ 310
+	Player.AutoJump 1
+	Player.JumpAccel 1
+	Player.AirStepUp 0
+	Player.MaxHopSpeed 0
+	Player.HopSoftCap 0
+	Player.HopHardCap 0
+	Player.StepHeight 18
+	Player.Radius 14
+	Player.Height 56
+	Player.ViewHeight 50
+}
+
+// Doom (with air control): thrust plus 0.90625 friction per tic, so you run at about 16.7 units
+// per tic (583 per second). Doom had no air control at all, and GZDoom's default sv_aircontrol is
+// 1/256, just enough to jump onto a ledge you're standing next to. This uses 0.25 (Skulltag's
+// default amount of air control) with GZDoom's air friction for that value (DoomAirFriction 0).
+// Gravity is GZDoom's, 1 unit per tic per tic. GZDoom's JumpZ is 8 units per tic, but it moves
+// you before applying gravity, so a jump climbs 8+7+...+1 = 36 units; JumpZ 297 gives the same 36
+// (and the same ~0.49 s in the air) on our smooth arc. GZDoom also steps up 24 units in mid-air,
+// so you can jump onto a ledge about 60 units high; StepHeight 24 and AirStepUp do the same here
+// (ours only steps up once you've stopped rising, like Quake 3). In every Doom-style class, air
+// control steers but never raises your speed past running speed.
+Actor SS_PlayerDoom : SS_Player
+{
+	Tag "Doom"
+	Player.Thrust 1.5625
+	Player.DoomFriction 0.90625
+	Player.AirControl 0.25
+	Player.DoomAirFriction 0
+	Player.Gravity 1225
+	Player.JumpZ 297
+	Player.StepHeight 24
+	Player.AirStepUp 1
+	Player.NormalizeMove 0 // Doom didn't normalize
+}
+
+// Plain QuakeWorld: no autojump (jumps are still bufferable) and no speed caps.
+Actor SS_PlayerQW : SS_Player
+{
+	Tag "QuakeWorld"
+	Player.MoveType "Quake"
+	Player.MaxSpeed 320
+	Player.Accelerate 10
+	Player.AirAccelerate 10
+	Player.AirWishCap 30
+	Player.Friction 4
+	Player.StopSpeed 100
+	Player.Gravity 800
+	Player.JumpZ 270
+	Player.AutoJump 0
+	Player.JumpAccel 0
+}
+
+// HybridMove, the default: QuakeWorld movement (strafe-jumping works), plus:
+//  - hold jump to keep bunnyhopping, and takeoff tics get ground acceleration (no friction), so
+//    holding forward + jump from a standstill gets you up to speed instead of hopping in place
+//  - Quake 3-style stair jumping: hopping into a step lifts you onto it instead of stopping you
+//  - Squake-style caps: on every jump, speed past 1.4x run speed keeps only 65% of the excess,
+//    and nothing keeps more than 2x, so strafe-jumping pays off but can't run away
+Actor SS_PlayerHybrid : SS_PlayerQW
+{
+	Tag "HybridMove"
+	Player.AutoJump 1
+	Player.JumpAccel 1
+	Player.AirStepUp 1
+	Player.HopSoftCap 1.4
+	Player.HopSoftCapKeep 0.65
+	Player.HopHardCap 2.0
+}

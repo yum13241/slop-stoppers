@@ -1,17 +1,16 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ClassInfo, compileClasses, loadDecorate } from "../src/shared/defs/compile";
 import { parseDecorate } from "../src/shared/defs/decorate";
-import { parseSndInfo, resolveSound } from "../src/shared/defs/sndinfo";
 import { SimRandom } from "../src/shared/sim/random";
-import { damageScale, DEFAULT_SWITCH_SPEED, KNOWN_WEAPON_ACTIONS, someCall, WEAPON_BOTTOM, WEAPON_CONSTANTS, WEAPON_TOP, WeaponEvent, WeaponInput, WeaponUser } from "../src/shared/sim/weapons";
+import { damageScale, DEFAULT_SWITCH_SPEED, KNOWN_WEAPON_ACTIONS, WEAPON_BOTTOM, WEAPON_CONSTANTS, WEAPON_TOP, WeaponEvent, WeaponInput, WeaponUser } from "../src/shared/sim/weapons";
 
 let classes: Map<string, ClassInfo>;
 
 beforeAll(async () =>
 {
-	const root = join(__dirname, "../public/game");
+	const root = join(__dirname, "fixtures/game");
 	const defs = await loadDecorate("decorate.txt", async (path) => readFileSync(join(root, path), "utf8"));
 	classes = compileClasses(defs, { knownActions: KNOWN_WEAPON_ACTIONS, constants: WEAPON_CONSTANTS }).classes;
 });
@@ -232,6 +231,22 @@ describe("weapon sim", () =>
 		const shots = hitscans([...run(user, firing, 1), ...run(user, idle, 45), ...run(user, firing, 1)]);
 		expect(shots).toHaveLength(2);
 		expect(shots.every((s) => s.bullets[0]!.yaw === 0 && s.bullets[0]!.pitch === 0)).toBe(true);
+	});
+
+	it("unzooms the scoped guns as soon as they start lowering", () =>
+	{
+		for (const name of ["SS_AWM", "SS_SKS"])
+		{
+			const user = armed(name, "SS_1911");
+			run(user, { fire: false, altFire: true, zoom: false }, 1);
+			run(user, idle, 10);
+			expect(user.zoomFactor, name).toBeGreaterThan(1);
+			user.select("SS_1911");
+			const events = run(user, idle, 1);
+			expect(user.zoomFactor, name).toBe(1);
+			expect(events, name).toContainEqual({ type: "zoom", factor: 1 });
+			expect(user.psprite.y, name).toBeLessThan(WEAPON_BOTTOM);
+		}
 	});
 
 	it("stops firing when out of ammo: the round in the chamber, then the one in reserve", () =>
@@ -706,30 +721,6 @@ describe("sounds", () =>
 		expect(sounds(run(user, firing, 1)).map((e) => e.name)).toEqual(["weapons/dryfire"]);
 	});
 
-	it("only plays sounds that sndinfo.txt defines, from files that exist", () =>
-	{
-		const root = join(__dirname, "../public/game");
-		const info = parseSndInfo(readFileSync(join(root, "sndinfo.txt"), "utf8"), "sndinfo.txt");
-		expect(info.warnings).toEqual([]);
-		for (const def of info.sounds.values())
-		{
-			if (def.file)
-				expect(existsSync(join(root, "sounds", def.file)), def.file).toBe(true);
-		}
-		for (const weapon of classes.values())
-		{
-			for (const state of weapon.states)
-			{
-				someCall(weapon, state.actions, (action) =>
-				{
-					const name = action.args[0];
-					if (action.name.toLowerCase() === "a_startsound" && name?.kind === "string")
-						expect(resolveSound(info, name.value, () => 0), `${weapon.name} plays ${name.value}`).not.toBeNull();
-					return false;
-				});
-			}
-		}
-	});
 });
 
 describe("running dry", () =>

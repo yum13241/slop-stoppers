@@ -11,7 +11,7 @@ import { GameServer } from "../src/shared/game/server";
 import { cycleWeapon, pickWeapon, weaponSlots } from "../src/shared/game/slots";
 import { KNOWN_WEAPON_ACTIONS, WEAPON_CONSTANTS } from "../src/shared/sim/weapons";
 
-const rangeArena = loadMap(readFileSync(join(__dirname, "../public/game/maps/range.map"), "utf8"), "range");
+const rangeArena = loadMap(readFileSync(join(__dirname, "fixtures/game/maps/range.map"), "utf8"), "range");
 
 const compile = (source: string) =>
 	compileClasses(parseDecorate(source, "test.txt").flatMap((item) => (item.type === "class" ? [item.def] : [])), {
@@ -180,9 +180,9 @@ describe("game data", () =>
 		expect(armed.weapon.ammo.get("shells")).toBe(50);
 	});
 
-	it("loads the game's own files: HybridMove first, the guns on keys 1 to 7, spawning with the 1911", async () =>
+	it("loads a whole game: HybridMove first, the guns on keys 1 to 7, spawning with the 1911", async () =>
 	{
-		const root = join(__dirname, "../public/game");
+		const root = join(__dirname, "fixtures/game");
 		const game = await loadGameData(async (path) => readFileSync(join(root, path), "utf8"));
 		expect(game.warnings).toEqual([]);
 		expect(game.playerClasses[0]!.name).toBe("SS_PlayerHybrid");
