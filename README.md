@@ -274,8 +274,9 @@ show their first `Spawn` frame.)
     flags (`+SOLID`) are short, as in ZScript.
   - `Actor SS_Shells : Ammo`, plain DECORATE: properties and flags directly in the body. The
     ZScript-only features above are load errors here. Without a parent it's an `Actor`.
-    Semicolons at the ends of lines are optional, a call with no arguments is written bare
-    (`A_ReFire`; `A_ReFire()` is an error), and flags can be short (`+NOALERT`).
+    Lines don't end with `;`: as in UZDoom, a `;` outside `{ }` is an error. A call with no
+    arguments is written bare (`A_ReFire`; `A_ReFire()` is an error), and flags can be short
+    (`+NOALERT`).
 - Sprite names can be any length, or all digits: `AWMBolt BCD 3`, `1911 A 1`. `#### #` works with or
   without quotes.
 - Tics run at 35 per second, like Doom.

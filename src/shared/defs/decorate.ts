@@ -1,8 +1,8 @@
 // Parser for our DECORATE dialect. A class is written one of two ways:
 //  - "Actor X : Parent": DECORATE. Properties and flags straight in the body; ZScript's additions
-//    (Default { }, States(Weapon), action functions, named arguments) are errors. Semicolons at the
-//    ends of lines are optional. A call with no arguments is written bare (A_ReFire, not
-//    A_ReFire()), and flags can be short (+NOALERT).
+//    (Default { }, States(Weapon), action functions, named arguments) are errors. A ';' outside
+//    { } is an error, as in UZDoom ("Unexpected ';'"). A call with no arguments is written bare
+//    (A_ReFire, not A_ReFire()), and flags can be short (+NOALERT).
 //  - "class X : Parent": ZScript's header. The parent is required (UZDoom's default, Object,
 //    isn't an actor). Properties and flags go in Default { }, and action functions
 //    (action void A_Name(int x = 1) { A_One(x); }) and named arguments work. The states are
@@ -201,8 +201,13 @@ function parseClassBody(stream: TokenStream, def: ClassDef, inDefault: boolean):
 		if (stream.atEnd())
 			stream.fail(`'${def.name}' is missing its closing '}'`);
 
-		if (stream.acceptPunct(";"))
+		if (stream.isPunct(";"))
+		{
+			if (!zscript)
+				straySemicolon(stream);
+			stream.next();
 			continue;
+		}
 
 		if (stream.isPunct("+") || stream.isPunct("-"))
 		{
@@ -348,11 +353,16 @@ function parseProperty(stream: TokenStream, zscript: boolean): PropertyDef
 		values.push(parseExpr(stream));
 		stream.acceptPunct(",");
 	}
+	// An Actor's ';' is left for the class body to reject.
 	if (zscript)
 		endOfLine(stream, `in a class, property lines end with ';' ('${name} ...;')`);
-	else
-		stream.acceptPunct(";");
 	return { name, values, line: first.line };
+}
+
+/** UZDoom's DECORATE only takes ';' inside { }: elsewhere it's "Unexpected ';'". */
+function straySemicolon(stream: TokenStream): never
+{
+	stream.fail("an Actor (DECORATE) doesn't take ';' outside { }; remove it (a class's lines end with ';')");
 }
 
 /** The ';' a class's line has to end with, on the same line. */
@@ -372,8 +382,13 @@ function parseStates(stream: TokenStream, items: StateItem[], zscript: boolean):
 		if (stream.atEnd())
 			stream.fail("States block is missing its closing '}'");
 
-		if (stream.acceptPunct(";"))
+		if (stream.isPunct(";"))
+		{
+			if (!zscript)
+				straySemicolon(stream);
+			stream.next();
 			continue;
+		}
 
 		const token = stream.peek();
 
@@ -525,10 +540,11 @@ function parseFrames(stream: TokenStream, zscript: boolean): StateItem
 			stream.fail(`unexpected '${stream.peek().text}' after '${sprite} ${frames}'`);
 	}
 
-	// A { } block ends the line by itself, as in ZScript.
+	// A { } block ends the line by itself, as in ZScript. An Actor's ';' is left for the states
+	// block to reject.
 	if (zscript && !block)
 		endOfLine(stream, `in a class, frame lines end with ';' ('${sprite} ${frames} ...;')`);
-	else
+	else if (zscript)
 		stream.acceptPunct(";");
 	return item;
 }

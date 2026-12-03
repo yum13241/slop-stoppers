@@ -160,15 +160,20 @@ describe("class headers", () =>
 		const inClass = (body: string, defaults = "\t\tTag \"Gun\";") =>
 			compile(`class W : Weapon\n{\n\tDefault\n\t{\n${defaults}\n\t}\n\taction void A_Mine()\n\t{\n\t\tA_ReFire();\n\t}\n\tStates\n\t{\n\t\tReady:\n${body}\n\t}\n}`);
 
-		it("in an Actor: bare calls, optional semicolons, parentheses and semicolons inside { }, short flags", () =>
+		it("in an Actor: bare calls, no semicolons outside { }, parentheses and semicolons inside, short flags", () =>
 		{
-			const ok = actor("\t\t\tW A 1 A_ReFire\n\t\t\tW A 1 A_ReFire;\n\t\t\tW A 1 A_ReFire(\"Ready\")\n\t\t\tW A 1 { A_ReFire(); A_WeaponReady(); }\n\t\t\tLoop", "\t+NOALERT\n\t+WEAPON.DONTBOB");
+			const ok = actor("\t\t\tW A 1 A_ReFire\n\t\t\tW A 1 A_ReFire(\"Ready\")\n\t\t\tW A 1 { A_ReFire(); A_WeaponReady(); }\n\t\t\tLoop", "\t+NOALERT\n\t+WEAPON.DONTBOB");
 			expect(ok.warnings).toEqual([]);
 			expect(ok.classes.get("w")!.flags.get("noalert")).toBe(true);
 			expect(ok.classes.get("w")!.flags.get("dontbob")).toBe(true);
 			expect(() => actor("\t\t\tW A 1 A_ReFire()\n\t\t\tLoop")).toThrow(/test\.txt:7:10: in an Actor, a call with no arguments is written without parentheses: 'A_ReFire'/);
 			expect(() => actor("\t\t\tW A 1 { A_ReFire; }\n\t\t\tLoop")).toThrow(/inside \{ \}, calls have parentheses: 'A_ReFire\(\);'/);
 			expect(() => actor("\t\t\tW A 1 { A_ReFire() }\n\t\t\tLoop")).toThrow(/inside \{ \}, each call ends with ';'/);
+			// A ';' outside { } is UZDoom's "Unexpected ';'": after a frame, a flow word or a property.
+			expect(() => actor("\t\t\tW A 1 A_ReFire;\n\t\t\tLoop")).toThrow(/test\.txt:7:18: an Actor \(DECORATE\) doesn't take ';' outside \{ \}/);
+			expect(() => actor("\t\t\tW A 1 { A_ReFire(); };\n\t\t\tLoop")).toThrow(/doesn't take ';' outside/);
+			expect(() => actor("\t\t\tW A 1\n\t\t\tLoop;")).toThrow(/test\.txt:8:.*doesn't take ';' outside/);
+			expect(() => actor("\t\t\tW A 1\n\t\t\tLoop", "\tTag \"Gun\";")).toThrow(/test\.txt:3:.*doesn't take ';' outside/);
 		});
 
 		it("in a class: calls with parentheses, and semicolons where UZDoom's ZScript wants them", () =>
