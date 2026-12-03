@@ -306,6 +306,11 @@ export class WeaponUser
 	 * so the gun just clicks.
 	 */
 	autoSwitch = false;
+	/**
+	 * For measuring tools: A_ReFire acts as if fire were let go, while A_WeaponReady still sees it
+	 * held. That's a player tapping as fast as the gun allows, never holding through A_ReFire.
+	 */
+	tapping = false;
 
 	/** What A_WeaponReady allowed in the current frame; cleared on entering any other frame, as in UZDoom. */
 	private readyFlags: number | null = null;
@@ -691,7 +696,7 @@ export class WeaponUser
 	reFire(label: Value | undefined): void
 	{
 		const alt = this.firingAlt;
-		if (!(alt ? this.input.altFire : this.input.fire))
+		if (this.tapping || !(alt ? this.input.altFire : this.input.fire))
 		{
 			this.refire = 0;
 			return;

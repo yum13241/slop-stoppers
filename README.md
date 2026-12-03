@@ -48,6 +48,7 @@ npm run dev      # http://localhost:5173
 npm test           # parsers, weapon sim, game server, collision; content.test.ts checks public/game
 npm run typecheck  # client and Worker
 npm run fgd        # rewrite TrenchBroom's Actors.fgd from DECORATE (npm run dev does it on every edit)
+npm run firerate   # every gun's tics between shots (held and tapped), RPM and time to kill
 npm run build      # -> dist/
 npm run worker:dev # build, then Worker + room Durable Object locally on :8787 (serves dist/)
 ```
@@ -56,6 +57,13 @@ The engine tests run on a frozen copy of the game data in `tests/fixtures/game`,
 numbers or maps in `public/game` doesn't break them. `tests/content.test.ts` checks the real files
 for things that hold whatever the numbers are: everything loads, every gun fires, every map loads,
 everything named exists, and `Actors.fgd` is up to date.
+
+`npm run firerate` runs each gun players can have through its states and prints the tics between
+shots with fire held and tapped (they differ when `A_ReFire` sits on a frame with tics, since
+those tics only pass when fire is let go), the RPM with reloads, and the time to kill at 0, 10, 30
+and 60 m. Kills assume every bullet hits, with `Weapon.Falloff`, each tic's damage rounded, and
+armor's share, as the server does. Other distances and targets:
+`npm run firerate -- 5 20 50 --health 150 --armor 100 --save 33.335`.
 
 Rooms need the Worker. `npm run worker:dev` serves everything from the last build on :8787. To work
 on the client with hot reload instead, run `npm run worker:watch` and `npx wrangler dev` next to
