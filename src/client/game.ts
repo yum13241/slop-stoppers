@@ -17,6 +17,8 @@ import { cycleWeapon as nextWeapon, pickWeapon } from "../shared/game/slots";
 import { traceBullets } from "../shared/game/trace";
 import { GameEvent, NetInput, PlayerSnapshot, PredictedState, RoomRules, ServerMessage } from "../shared/net/protocol";
 import { FullSnapshot, SnapshotReader } from "../shared/net/snapshots";
+import { DEFAULT_WALL_SHADE, WallShade } from "../shared/defs/mapinfo";
+import { fakeContrast } from "./fake-contrast";
 import { ROOM_CODE } from "../shared/net/signal";
 import { UNITS_PER_METER } from "../shared/sim/movement";
 import { VisibleFace, visibleFaces } from "../shared/world/csg";
@@ -132,7 +134,8 @@ export async function startGame(): Promise<void>
 	// If the room didn't let us in, there's nothing to play anyway; draw the default map behind the message.
 	const roomMap = joining?.welcome?.rules.map ?? defaultMap(defs).lump;
 	const arena = joining ? await mapArena(roomMap) : await loadArena(requestedMap, defs);
-	buildArena(scene, arena);
+	// Maps that aren't in MAPINFO (dev maps opened by path) get UZDoom's default contrast.
+	buildArena(scene, arena, findMap(defs, arena.name)?.wallShade ?? DEFAULT_WALL_SHADE);
 
 	const library = new ModelLibrary();
 	const viewmodel = new Viewmodel(defs, library);
@@ -1165,7 +1168,7 @@ function materialColor(material: string): THREE.Color
 }
 
 /** The visible faces in one mesh, colored per vertex, so a whole map is one draw call. */
-function brushGeometry(faces: readonly VisibleFace[]): THREE.BufferGeometry
+function brushGeometry(faces: readonly VisibleFace[], shade: WallShade): THREE.BufferGeometry
 {
 	const positions: number[] = [];
 	const normals: number[] = [];
@@ -1174,8 +1177,10 @@ function brushGeometry(faces: readonly VisibleFace[]): THREE.BufferGeometry
 	{
 		if (isHidden(face.material))
 			continue;
-		const color = materialColor(face.material);
 		const n = face.plane.normal;
+		// Scaled as displayed (sRGB), not in three.js's linear space, so a light level looks the same
+		// on a dark wall as a bright one.
+		const color = materialColor(face.material).convertLinearToSRGB().multiplyScalar(fakeContrast(n, shade)).convertSRGBToLinear();
 		for (const points of pieces)
 		{
 			const first = points[0]!;
@@ -1221,15 +1226,15 @@ function chunked(faces: readonly VisibleFace[]): VisibleFace[][]
  * shaded. Drawn as one mesh in no particular order, every wall behind every other wall got shaded,
  * which made a simple map fill-rate bound on integrated GPUs.
  */
-function buildArena(scene: THREE.Scene, arena: Arena): void
+function buildArena(scene: THREE.Scene, arena: Arena, shade: WallShade): void
 {
 	const material = new THREE.MeshLambertMaterial({ vertexColors: true });
 	for (const faces of chunked(visibleFaces(arena.world, hidesFaces)))
-		scene.add(new THREE.Mesh(brushGeometry(faces), material));
+		scene.add(new THREE.Mesh(brushGeometry(faces, shade), material));
 	if (arena.decor.length > 0)
 	{
 		const liquid = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
-		scene.add(new THREE.Mesh(brushGeometry(visibleFaces(arena.world, hidesFaces, arena.decor)), liquid));
+		scene.add(new THREE.Mesh(brushGeometry(visibleFaces(arena.world, hidesFaces, arena.decor), shade), liquid));
 	}
 	if (arena.name === "range")
 	{

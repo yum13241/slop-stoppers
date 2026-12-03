@@ -13,7 +13,9 @@
 //
 // gameinfo's PlayerClasses are the classes players can pick, the first being the default, and
 // AddPlayerClasses adds to the list. UZDoom wants the names quoted; here quotes are optional. Each map block names a map in maps/ (without .map) and gives
-// it a title; only maps listed here can be played in rooms. Blocks UZDoom has that we don't use yet
+// it a title; only maps listed here can be played in rooms. A map block takes UZDoom's fake contrast
+// settings: vertwallshade = N, horizwallshade = N (halved, as UZDoom does) and evenlighting (none);
+// smoothlighting is accepted, since ours is always smooth. Blocks UZDoom has that we don't use yet
 // (episode, cluster, skill, ...) and properties we don't know are skipped with a warning, so UZDoom
 // MAPINFO pasted in still loads.
 import { Value } from "./expr";
@@ -27,12 +29,26 @@ export interface MapInfoName
 	line: number;
 }
 
+/**
+ * Fake contrast, as UZDoom's MAPINFO sets it: light levels added to walls running east-west
+ * (horiz) and north-south (vert) on the map, with angled walls in between.
+ */
+export interface WallShade
+{
+	horiz: number;
+	vert: number;
+}
+
+/** UZDoom's defaults (WallHorizLight and WallVertLight in g_mapinfo.cpp). */
+export const DEFAULT_WALL_SHADE: WallShade = { horiz: -8, vert: 8 };
+
 export interface MapEntry
 {
 	/** The map's file in maps/, without .map, as written. Matched without regard to case. */
 	lump: string;
 	/** The title players see; the lump when there's none. */
 	title: string;
+	wallShade: WallShade;
 	/** Properties we don't use yet, kept for later. */
 	properties: Map<string, Value[]>;
 	file: string;
@@ -179,13 +195,31 @@ function parseMap(stream: TokenStream, info: MapInfo, file: string, keyword: Tok
 		title = stream.next().text;
 
 	const properties = new Map<string, Value[]>();
+	const wallShade = { ...DEFAULT_WALL_SHADE };
 	parseBlock(stream, (name, values, at) =>
 	{
-		properties.set(name.toLowerCase(), values);
-		info.warnings.push(`${file}:${at.line}: map ${lump}: property '${name}' isn't used yet; ignored`);
+		const key = name.toLowerCase();
+		// As UZDoom reads them: half the number, cut to a whole one, in -128 to 127.
+		const shade = () =>
+		{
+			if (values.length !== 1 || typeof values[0] !== "number")
+				stream.fail(`${name} takes one number`, at);
+			return Math.max(-128, Math.min(127, Math.trunc(values[0] as number / 2)));
+		};
+		if (key === "vertwallshade")
+			wallShade.vert = shade();
+		else if (key === "horizwallshade")
+			wallShade.horiz = shade();
+		else if (key === "evenlighting")
+			wallShade.horiz = wallShade.vert = 0;
+		else if (key !== "smoothlighting")
+		{
+			properties.set(key, values);
+			info.warnings.push(`${file}:${at.line}: map ${lump}: property '${name}' isn't used yet; ignored`);
+		}
 	});
 
-	const entry: MapEntry = { lump, title, properties, file, line: keyword.line };
+	const entry: MapEntry = { lump, title, wallShade, properties, file, line: keyword.line };
 	const existing = info.maps.findIndex((map) => map.lump.toLowerCase() === lump.toLowerCase());
 	if (existing >= 0)
 		info.maps[existing] = entry;

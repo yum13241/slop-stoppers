@@ -210,11 +210,20 @@ gameinfo
 
 map range "Firing Range"   // maps/range.map, and the title players see
 {
+	vertwallshade = 16       // fake contrast: optional, these are UZDoom's defaults
+	horizwallshade = -16
 }
 ```
 
 - Only maps with a `map` block can be played in rooms, and the first one is the default (offline
   too). A second block for the same map replaces the first.
+- Walls get UZDoom's fake contrast, so two walls meeting at a corner never come out the same
+  shade even when the sun lights neither: walls running north-south on the map are lighter, walls
+  running east-west darker, and angled walls in between, by their angle (UZDoom's smooth fake
+  contrast, always on here). `vertwallshade` and `horizwallshade` set how much, halved as in UZDoom
+  (so 16 and -16 are +8 and -8 light levels); `evenlighting` turns it off, as Hexen's maps have
+  it. A light level is 1/128 of the wall's brightness. Floors and ceilings are left alone, and
+  slopes get as much as they lean. `smoothlighting` is accepted and changes nothing.
 - Without `PlayerClasses`, every `PlayerPawn` class is playable. Class names may be unquoted.
 - UZDoom's other blocks (`episode`, `cluster`, `skill`, `DoomEdNums`, ...) and properties we don't
   use yet are skipped with a warning, so UZDoom MAPINFO loads. Unknown keywords are errors.

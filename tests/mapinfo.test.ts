@@ -64,4 +64,18 @@ describe("MAPINFO", () =>
 		await expect(loadMapInfo("mapinfo.txt", async (path) => (path === "mapinfo.txt" ? `include "gone.txt"` : Promise.reject(new Error("no"))))).rejects.toThrow(/mapinfo\.txt:1: can't read included file 'gone\.txt'/);
 	});
 
+	it("reads UZDoom's fake contrast options, halving the shades as UZDoom does", () =>
+	{
+		const info = parseMapInfo(`
+			map plain { }
+			map strong { vertwallshade = 32  horizwallshade = -17  smoothlighting }
+			map even { evenlighting }
+		`, "m.txt");
+		const shade = (lump: string) => info.maps.find((map) => map.lump === lump)!.wallShade;
+		expect(shade("plain")).toEqual({ horiz: -8, vert: 8 });
+		expect(shade("strong")).toEqual({ horiz: -8, vert: 16 });
+		expect(shade("even")).toEqual({ horiz: 0, vert: 0 });
+		expect(info.warnings).toEqual([]);
+		expect(() => parseMapInfo(`map m { vertwallshade = "a" }`, "m.txt")).toThrow(/vertwallshade takes one number/);
+	});
 });
