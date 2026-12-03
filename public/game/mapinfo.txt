@@ -13,3 +13,7 @@ gameinfo
 map range "Firing Range"
 {
 }
+
+map ffa_boxdm "BoxDM"
+{
+}
