@@ -1,21 +1,21 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ClassInfo, compileClasses, loadDecorate } from "../src/shared/defs/compile";
-import { rangeArena } from "../src/shared/game/arena";
+import { loadMap } from "../src/shared/game/arena";
+import { GameData, loadGameData } from "../src/shared/game/gamedata";
 import { PlayerSim, predictionMatches, sanitizeInput } from "../src/shared/game/player";
 import { GameServer } from "../src/shared/game/server";
 import { NetInput, PredictedState, ServerMessage } from "../src/shared/net/protocol";
-import { KNOWN_WEAPON_ACTIONS, WEAPON_CONSTANTS } from "../src/shared/sim/weapons";
 
-let classes: Map<string, ClassInfo>;
-const rules = { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2 };
+const rangeArena = loadMap(readFileSync(join(__dirname, "../public/game/maps/range.map"), "utf8"), "range");
+
+let game: GameData;
+const rules = { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null };
 
 beforeAll(async () =>
 {
 	const root = join(__dirname, "../public/game");
-	const defs = await loadDecorate("decorate.txt", async (path) => readFileSync(join(root, path), "utf8"));
-	classes = compileClasses(defs, { knownActions: KNOWN_WEAPON_ACTIONS, constants: WEAPON_CONSTANTS }).classes;
+	game = await loadGameData(async (path) => readFileSync(join(root, path), "utf8"));
 });
 
 function input(seq: number, extra: Partial<NetInput> = {}): NetInput
@@ -31,7 +31,7 @@ const simOf = (server: GameServer, id: number) => (server as unknown as Internal
 
 function room(...names: string[]): { server: GameServer; ids: number[] }
 {
-	const server = new GameServer(classes, rangeArena(), rules);
+	const server = new GameServer(game, rangeArena, rules);
 	const ids = names.map((name) => server.join(name).id);
 	return { server, ids };
 }
@@ -82,7 +82,7 @@ describe("game server", () =>
 	it("runs a client's inputs exactly as the client predicted them", () =>
 	{
 		const { server, ids: [id] } = room("A");
-		const client = new PlayerSim(classes, rules, 0);
+		const client = new PlayerSim(game, rules, 0);
 		client.load(snap(server, id!).you);
 
 		const inputs: NetInput[] = [];
@@ -90,7 +90,7 @@ describe("game server", () =>
 			inputs.push(input(seq, { forward: 1, side: seq % 40 < 20 ? 1 : -1, jump: seq % 30 === 0, yaw: seq * 0.02, fire: seq % 20 < 3, select: seq === 50 ? "SS_AKM" : undefined }));
 
 		const predicted: PredictedState[] = [];
-		const arena = rangeArena();
+		const arena = rangeArena;
 		for (const i of inputs)
 		{
 			client.step(sanitizeInput(i), arena.world);
@@ -160,13 +160,33 @@ describe("game server", () =>
 
 		// The 1911's first shot is exact: straight down -Z, through where the target was.
 		const result = shooter.tic({ fire: true, viewTick: sawItAt });
-		expect(result.events.filter((e) => e.e === "hit")).toHaveLength(1);
+		expect(result.events.filter((e) => e.e === "hit")).toEqual([expect.objectContaining({ damage: 16, pellets: 1, of: 1 })]);
 		expect(snap(server, targetId!).you.health).toBe(100 - 16);
 
 		// Seen where it is now, the same shot misses.
 		for (let i = 0; i < 20; i++)
 			shooter.tic();
 		expect(shooter.tic({ fire: true, viewTick: server.tick }).events.filter((e) => e.e === "hit")).toHaveLength(0);
+	});
+
+	it("adds up one shot's pellets on a target, and says how many of them hit", () =>
+	{
+		const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
+		const shooter = new Client(server, shooterId!).ready();
+		shooter.tic({ select: "SS_IZH43" });
+		for (let i = 0; i < 30; i++)
+			shooter.tic();
+		// Right in front of the barrels, so every pellet lands.
+		place(server, targetId!, 0, 7);
+		simOf(server, targetId!).health = 1000;
+		const hits = shooter.tic({ fire: true, viewTick: server.tick }).events.filter((e) => e.e === "hit");
+		expect(hits).toHaveLength(1);
+		const hit = hits[0] as Extract<typeof hits[number], { e: "hit" }>;
+		// Fire shoots both barrels (two A_FireBullets in one tic), which counts as one shot.
+		expect([hit.pellets, hit.of]).toEqual([20, 20]);
+		// Doom's 5 x 1d3 per pellet.
+		expect(hit.damage).toBeGreaterThanOrEqual(100);
+		expect(hit.damage).toBeLessThanOrEqual(300);
 	});
 
 	it("rewinds steady high ping, but not lag switches, backtracking, or more than 0.34 s", () =>

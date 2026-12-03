@@ -23,10 +23,10 @@
 // claim an older one on its shots, to hit where people were before they reached cover. So a shot
 // gets no more rewind than that player's inputs usually claim (plus some jitter), and nobody gets
 // more than MAX_REWIND, which bounds what even a client that always claims old tics can do.
-import { ClassInfo } from "../defs/compile";
 import { ClientMessage, GameEvent, NetInput, PlayerSnapshot, RoomRules, ServerMessage, SNAPSHOT_INTERVAL } from "../net/protocol";
 import { damageScale, WeaponEvent } from "../sim/weapons";
 import { Arena } from "./arena";
+import { GameData } from "./gamedata";
 import { MAX_HEALTH, PlayerSim, sanitizeInput } from "./player";
 import { playerBox, TraceTarget, traceBullets } from "./trace";
 
@@ -118,7 +118,7 @@ export class GameServer
 	 */
 	private readonly history: { tick: number; positions: Map<number, { x: number; y: number; z: number; alive: boolean }> }[] = [];
 
-	constructor(private readonly classes: ReadonlyMap<string, ClassInfo>, private readonly arena: Arena, readonly rules: RoomRules)
+	constructor(private readonly game: GameData, private readonly arena: Arena, readonly rules: RoomRules)
 	{
 		if (!rules.dummies)
 			return;
@@ -243,7 +243,7 @@ export class GameServer
 	{
 		const id = this.nextId++;
 		const player: ServerPlayer = {
-			id, name, sim: new PlayerSim(this.classes, this.rules, id), health: MAX_HEALTH, frags: 0, deaths: 0, life: 0, dummy,
+			id, name, sim: new PlayerSim(this.game, this.rules, id), health: MAX_HEALTH, frags: 0, deaths: 0, life: 0, dummy,
 			respawnAt: 0, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], runs: [], views: [], lastArrival: 0, budget: INPUT_BUDGET, outbox: [], home: null,
 		};
 		this.players.set(id, player);
@@ -302,46 +302,53 @@ export class GameServer
 				this.respawn(player);
 			return;
 		}
+		const shots: HitscanEvent[] = [];
 		for (const event of player.sim.step(clean, this.arena.world))
-			this.weaponEvent(player, event, viewTick);
-	}
-
-	private weaponEvent(shooter: ServerPlayer, event: WeaponEvent, viewTick: number): void
-	{
-		switch (event.type)
 		{
-			case "sound":
-				this.broadcast({ e: "sound", p: shooter.id, name: event.name, channel: event.channel, flags: event.flags, volume: event.volume, attenuation: event.attenuation, pitch: event.pitch }, shooter);
-				break;
-			case "hitscan":
-				this.hitscan(shooter, event, viewTick);
-				break;
+			if (event.type === "sound")
+				this.broadcast({ e: "sound", p: player.id, name: event.name, channel: event.channel, flags: event.flags, volume: event.volume, attenuation: event.attenuation, pitch: event.pitch }, player);
+			else if (event.type === "hitscan")
+				shots.push(event);
 		}
+		if (shots.length > 0)
+			this.hitscan(player, shots, viewTick);
 	}
 
-	private hitscan(shooter: ServerPlayer, event: Extract<WeaponEvent, { type: "hitscan" }>, viewTick: number): void
+	/**
+	 * Everything one player fired in one tic counts as one shot: the double-barrel's Fire calls
+	 * A_FireBullets once per barrel, but it's one pull of the trigger, like Doom's 20-pellet SSG.
+	 * Each target takes the shot's bullets that hit it as one total (one damage number, one blood
+	 * burst), and every bullet can still hit a different target.
+	 */
+	private hitscan(shooter: ServerPlayer, shots: HitscanEvent[], viewTick: number): void
 	{
 		const origin = shooter.sim.eye();
-		const results = traceBullets(origin, shooter.sim.yaw, shooter.sim.pitch, event.bullets, event.range, this.arena.world, this.targetsAt(shooter, viewTick));
-		const info = this.classes.get(event.weapon.toLowerCase());
-
-		const points: number[] = [];
+		const targets = this.targetsAt(shooter, viewTick);
 		const damage = new Map<number, { total: number; points: [number, number, number][] }>();
-		results.forEach((result, i) =>
+		let fired = 0;
+		for (const event of shots)
 		{
-			if (result.target !== null)
+			const results = traceBullets(origin, shooter.sim.yaw, shooter.sim.pitch, event.bullets, event.range, this.arena.world, targets);
+			const info = this.game.classes.get(event.weapon.toLowerCase());
+			fired += event.bullets.length;
+			const points: number[] = [];
+			results.forEach((result, i) =>
 			{
-				const entry = damage.get(result.target) ?? { total: 0, points: [] };
-				entry.total += event.bullets[i]!.damage * (info ? damageScale(info, result.distance) : 1);
-				entry.points.push(result.end);
-				damage.set(result.target, entry);
-			}
-			else if (result.hitWorld)
-				points.push(...result.end.map((v) => Math.round(v * 1000) / 1000));
-		});
+				if (result.target !== null)
+				{
+					const entry = damage.get(result.target) ?? { total: 0, points: [] };
+					entry.total += event.bullets[i]!.damage * (info ? damageScale(info, result.distance) : 1);
+					entry.points.push(result.end);
+					damage.set(result.target, entry);
+				}
+				else if (result.hitWorld)
+					points.push(...result.end.map((v) => Math.round(v * 1000) / 1000));
+			});
+			if (points.length > 0)
+				this.broadcast({ e: "impacts", p: shooter.id, from: origin, points, damage: event.bullets[0]?.damage ?? 0 }, shooter);
+		}
 
-		if (points.length > 0)
-			this.broadcast({ e: "impacts", p: shooter.id, from: origin, points, damage: event.bullets[0]?.damage ?? 0 }, shooter);
+		const weapon = shots[0]!.weapon;
 		for (const [victimId, hit] of damage)
 		{
 			const victim = this.players.get(victimId);
@@ -350,9 +357,9 @@ export class GameServer
 			const amount = Math.round(hit.total);
 			const at = hit.points.reduce((sum, p) => [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]], [0, 0, 0]).map((v) => v / hit.points.length) as [number, number, number];
 			victim.health -= amount;
-			this.broadcast({ e: "hit", p: shooter.id, victim: victim.id, at, from: origin, damage: amount });
+			this.broadcast({ e: "hit", p: shooter.id, victim: victim.id, at, from: origin, damage: amount, pellets: hit.points.length, of: fired });
 			if (victim.health <= 0)
-				this.kill(victim, shooter, event.weapon);
+				this.kill(victim, shooter, weapon);
 		}
 	}
 
@@ -412,6 +419,8 @@ export class GameServer
 		}
 	}
 }
+
+type HitscanEvent = Extract<WeaponEvent, { type: "hitscan" }>;
 
 function remember(list: number[], value: number): void
 {

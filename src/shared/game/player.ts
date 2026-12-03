@@ -1,26 +1,14 @@
 // One player's simulation: movement plus weapons, stepped one input at a time. The server runs it
 // for everyone; each client runs it for itself to predict, so both must take exactly the same steps.
-import { ClassInfo } from "../defs/compile";
 import { NetInput, PredictedState, RoomRules } from "../net/protocol";
 import { moveParams, MoveParams, PlayerMover } from "../sim/movement";
 import { World } from "../world/world";
 import { SimRandom } from "../sim/random";
 import { WEAPON_BOTTOM, WeaponEvent, WeaponUser } from "../sim/weapons";
+import { GameData } from "./gamedata";
+import { weaponSlots, WeaponSlots } from "./slots";
 
-/** What everyone spawns with until there are pickups: every gun, the first one out. */
-export const LOADOUT = ["SS_1911", "SS_AKM", "SS_IZH43", "SS_MP40", "SS_FAMAS", "SS_SKS", "SS_AWM"];
 export const MAX_HEALTH = 100;
-
-/** The movement everyone starts with. */
-export const DEFAULT_PLAYER_CLASS = "SS_PlayerHybrid";
-
-/** Every PlayerPawn class in the definitions, the default first. */
-export function playerClasses(classes: ReadonlyMap<string, ClassInfo>): ClassInfo[]
-{
-	const players = [...classes.values()].filter((info) => info.root === "playerpawn" && info.name !== "PlayerPawn");
-	const isDefault = (info: ClassInfo) => info.name === DEFAULT_PLAYER_CLASS;
-	return players.sort((a, b) => (isDefault(a) ? -1 : isDefault(b) ? 1 : 0));
-}
 
 export class PlayerSim
 {
@@ -37,11 +25,11 @@ export class PlayerSim
 	yaw = 0;
 	pitch = 0;
 
-	constructor(private readonly classes: ReadonlyMap<string, ClassInfo>, rules: RoomRules, seed: number)
+	constructor(private readonly game: GameData, rules: RoomRules, seed: number)
 	{
-		this.moveParams = playerClasses(classes).map(moveParams);
+		this.moveParams = game.playerClasses.map(moveParams);
 		this.mover = new PlayerMover(this.moveParams[0]!);
-		this.weapon = new WeaponUser(new SimRandom(seed), classes);
+		this.weapon = new WeaponUser(new SimRandom(seed), game.classes);
 		this.weapon.selectEmpty = rules.selectEmpty;
 		this.weapon.autoSwitch = rules.autoSwitch;
 	}
@@ -51,7 +39,24 @@ export class PlayerSim
 		return this.mover.params;
 	}
 
-	/** A fresh life: full loadout, standing still at the spot. Keeps the gun you had out if you still have it. */
+	private readonly slotCache = new Map<number, WeaponSlots>();
+
+	/** The weapon slots of the player class you're playing (Player.WeaponSlot can differ per class). */
+	get slots(): WeaponSlots
+	{
+		let slots = this.slotCache.get(this.moveClass);
+		if (!slots)
+		{
+			slots = weaponSlots(this.game.classes, this.game.playerClasses[this.moveClass] ?? this.game.playerClasses[0]!);
+			this.slotCache.set(this.moveClass, slots);
+		}
+		return slots;
+	}
+
+	/**
+	 * A fresh life: your player class's start items, standing still at the spot. Keeps the gun you
+	 * had out if you still have it; otherwise you hold the first start weapon that has ammo.
+	 */
 	spawn(x: number, y: number, z: number, yaw: number): void
 	{
 		const previous = this.weapon.ready?.info.name;
@@ -63,17 +68,20 @@ export class PlayerSim
 			input: { fire: false, altFire: false, zoom: false, reload: false },
 			previousInput: { fire: false, altFire: false, zoom: false, reload: false },
 		});
-		for (const name of LOADOUT)
+		// Like GZDoom, a weapon comes with a full clip but no ammo: that's what the ammo lines are for.
+		const weapons: string[] = [];
+		for (const item of this.game.playerClasses[this.moveClass]?.startItems ?? [])
 		{
-			if (!this.classes.has(name.toLowerCase()))
-				continue;
-			const held = this.weapon.give(name);
-			const ammo = held.info.properties.get("weapon.ammotype")?.[0];
-			if (ammo)
-				// As much as it holds (MaxAmount). A finite ask, because Infinity doesn't survive JSON.
-				this.weapon.giveAmmo(String(ammo), 9999);
+			const info = this.game.classes.get(item.name.toLowerCase());
+			if (info?.root === "weapon")
+				weapons.push(this.weapon.give(info.name).info.name);
+			else if (info?.root === "ammo")
+				this.weapon.giveAmmo(info.name, item.amount);
 		}
-		this.weapon.select(previous && this.weapon.weapons.has(previous.toLowerCase()) ? previous : LOADOUT[0]!);
+		const ready = previous && this.weapon.weapons.has(previous.toLowerCase()) ? previous
+			: weapons.find((name) => this.weapon.canSelect(name)) ?? weapons[0];
+		if (ready)
+			this.weapon.select(ready);
 		this.mover.load({ position: { x, y, z }, velocity: { x: 0, y: 0, z: 0 }, onGround: true, jumpLatched: false, lastWish: false });
 		this.yaw = yaw;
 		this.pitch = 0;

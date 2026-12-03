@@ -1,8 +1,7 @@
 // A map as the game uses it: solid brushes (the server collides and traces against them, the
-// client draws them), plus spawn spots. The firing range is built here from boxes; real maps come
-// from .map files (loadMap).
+// client draws them), plus spawn spots, loaded from a .map file (loadMap).
 import { UNITS_PER_METER } from "../sim/movement";
-import { Brush, BrushSide, boxBrush, makeBrush, planeFromPoints } from "../world/brush";
+import { Brush, BrushSide, makeBrush, planeFromPoints } from "../world/brush";
 import { MapEntity, MapPoint, parseMap } from "../world/mapfile";
 import { World } from "../world/world";
 
@@ -30,67 +29,8 @@ export interface Arena
 	warnings: string[];
 }
 
-/** Materials the client draws the range with. */
+/** Materials the client draws the firing range (maps/range.map) with. */
 export const RANGE_MATERIALS = { floor: "range/floor", light: "range/light", dark: "range/dark" } as const;
-
-function rangeBrushes(): Brush[]
-{
-	const brushes: Brush[] = [
-		// The floor, under the whole arena.
-		boxBrush({ min: { x: -200, y: -1, z: -200 }, max: { x: 200, y: 0, z: 200 } }, RANGE_MATERIALS.floor),
-	];
-	/** Meters: center on the ground, then width (x), height, depth (z). */
-	const add = (x: number, z: number, w: number, h: number, d: number, dark = false) =>
-		brushes.push(boxBrush({ min: { x: x - w / 2, y: 0, z: z - d / 2 }, max: { x: x + w / 2, y: h, z: z + d / 2 } }, dark ? RANGE_MATERIALS.dark : RANGE_MATERIALS.light));
-	// Distance markers and some cover.
-	for (const z of [-5, -15, -30, -50])
-	{
-		add(-6, z, 1, 0.5, 1, true);
-		add(6, z, 1, 0.5, 1, true);
-	}
-	add(-9, -10, 2, 2, 2);
-	add(10, -22, 4, 1.2, 1);
-	add(-12, -40, 6, 3, 1);
-	add(0, -70, 40, 6, 2);
-	// Movement test bits: stairs (0.25 m steps, under the 18-unit step height), a platform you can
-	// jump onto (Quake's jump clears about 1.4 m), and one you can't (2 m).
-	for (let i = 1; i <= 4; i++)
-		add(13, 4 - i * 1.2, 3, 0.25 * i, 1.2, true);
-	add(13, -3.5, 3, 1.0, 2.4);
-	add(16.5, 2, 2, 1.2, 2);
-	add(16.5, -1, 2, 2, 2);
-	add(-20, -30, 1, 6, 80);
-	add(20, -30, 1, 6, 80);
-	// Walls closing off the ends, so nobody walks out of the map.
-	add(0, 11, 41, 6, 1);
-	return brushes;
-}
-
-export function rangeArena(): Arena
-{
-	const spawn = (x: number, z: number, yaw: number): SpawnSpot => ({ x, y: 0, z, yaw });
-	const dummy = (x: number, z: number, model: string) => ({ x, y: 0, z, model });
-	return {
-		name: "range",
-		world: new World(rangeBrushes()),
-		decor: [],
-		spawns: [
-			spawn(0, 8, 0),
-			spawn(-10, 6, 0),
-			spawn(10, 6, 0),
-			spawn(-16, -20, -Math.PI / 2),
-			spawn(16, -45, Math.PI / 2),
-			spawn(-16, -60, -Math.PI / 2),
-			spawn(8, -62, Math.PI),
-			spawn(-4, -25, Math.PI),
-		],
-		dummies: [
-			dummy(-2, -5, "a"), dummy(2, -5, "k"), dummy(-3, -15, "c"), dummy(3, -15, "r"),
-			dummy(0, -30, "g"), dummy(-4, -50, "m"), dummy(4, -50, "h"),
-		],
-		warnings: [],
-	};
-}
 
 /** Quake's axes (z up, units) to ours (y up, meters). A rotation, so brushes keep their handedness. */
 export function fromQuake(p: MapPoint): MapPoint

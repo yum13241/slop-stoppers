@@ -4,6 +4,7 @@ class SS_SKS : SS_Weapon
 	{
 		Tag "PVO"
 		Weapon.SelectionOrder 1300
+		Weapon.SlotNumber 6
 		Weapon.AmmoType "SS_SKSRounds"
 		Weapon.AmmoUse 1
 		Weapon.ZoomFactor 1.6

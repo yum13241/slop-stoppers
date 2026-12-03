@@ -4,6 +4,7 @@ class SS_IZH43 : SS_Weapon
 	{
 		Tag "WM93"
 		Weapon.SelectionOrder 400
+		Weapon.SlotNumber 3
 		Weapon.AmmoType "SS_Shells"
 		Weapon.AmmoUse 1
 		Weapon.AmmoType2 "SS_Shells" // "2" indicates altfire

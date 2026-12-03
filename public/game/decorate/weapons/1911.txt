@@ -4,6 +4,7 @@ class SS_1911 : SS_Weapon
 	{
 		Tag "1984"
 		Weapon.SelectionOrder 1900
+		Weapon.SlotNumber 1
 		Weapon.Slot Sidearm
 		Weapon.AmmoType "SS_PistolRounds"
 		Weapon.AmmoUse 1

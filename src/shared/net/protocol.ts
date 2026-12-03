@@ -53,6 +53,11 @@ export interface RoomRules
 	 * one arrives more evenly, so everyone sees you a tic or so sooner.
 	 */
 	inputBatch: number;
+	/**
+	 * A map from MAPINFO, by its lump name. Asking for null (or one that isn't listed) gets MAPINFO's
+	 * first map; the welcome's rules always name the map the room plays.
+	 */
+	map: string | null;
 }
 
 export type ClientMessage =
@@ -90,8 +95,11 @@ export type GameEvent =
 	| { e: "sound"; p: number; name: string; channel: number; flags: number; volume: number; attenuation: number; pitch: number }
 	/** Where another player's bullets hit the world: x, y, z per bullet, plus the shot's origin. */
 	| { e: "impacts"; p: number; from: [number, number, number]; points: number[]; damage: number }
-	/** Bullets hitting a player: everyone sees blood; the shooter also gets a damage number. */
-	| { e: "hit"; p: number; victim: number; at: [number, number, number]; from: [number, number, number]; damage: number }
+	/**
+	 * One shot's bullets hitting a player, added up: everyone sees blood; the shooter also gets a
+	 * damage number. pellets: how many of the shot's bullets hit this player, out of `of` fired.
+	 */
+	| { e: "hit"; p: number; victim: number; at: [number, number, number]; from: [number, number, number]; damage: number; pellets: number; of: number }
 	| { e: "kill"; killer: number; victim: number; weapon: string | null }
 	| { e: "join"; p: number; name: string }
 	| { e: "leave"; p: number; name: string };

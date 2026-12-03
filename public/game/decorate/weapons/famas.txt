@@ -4,6 +4,7 @@ class SS_FAMAS : SS_Weapon
 	{
 		Tag "BP3"
 		Weapon.SelectionOrder 900
+		Weapon.SlotNumber 5
 		Weapon.AmmoType "SS_RifleRounds"
 		Weapon.AmmoUse 1
 		Weapon.Falloff 25, 70, 0.5

@@ -13,12 +13,13 @@ npm run dev      # http://localhost:5173
 ```
 
 - `/` is the firing range, offline, with practice dummies: click to look, WASD, Space jump,
-  **M cycles movement styles**, LMB fire, RMB alt-fire (or zoom), Z zoom, R reload, 1-7 or the wheel
-  to switch weapons, Tab scores, H hand, B blood color, **F5 reloads the weapon files and models**
+  **M cycles movement styles**, LMB fire, RMB alt-fire (or zoom), Z zoom, R reload, the number keys
+  (weapon slots, as in GZDoom) or the wheel to switch weapons, Tab scores, H hand, B blood color, **F5 reloads the weapon files and models**
   after you edit them.
-- `/?room=CODE&name=You` joins room CODE (4-12 letters or digits) on the same arena; whoever has the
-  code can join. The first one in sets the room's rules from their URL: `?selectempty`,
-  `?autoswitch`, `?dummies`, `?inputs=1`. Offline, `?nodummies` removes the dummies and `?lag=150` fakes a
+- `/?room=CODE&name=You` joins room CODE (4-12 letters or digits); whoever has the code can join.
+  The first one in sets the room's rules from their URL: `?map=NAME` (a map listed in
+  `mapinfo.txt`; without it, the first one listed there), `?selectempty`, `?autoswitch`, `?dummies`,
+  `?inputs=1`. Everyone who joins later plays the room's map, whatever their own URL says. Offline, `?nodummies` removes the dummies and `?lag=150` fakes a
   150 ms round trip.
 - `/?gallery` shows every converted model side by side, for checking new assets.
 - `?scale=0.5` renders at half resolution, for weak GPUs.
@@ -31,8 +32,8 @@ npm run dev      # http://localhost:5173
   WebGL is really using and counts the triangles drawn.
 - `?volume=0.2` sets the master volume (default 0.5).
 - `?blood=purple` (or B in the range) turns blood purple, for events where red is too much.
-- `?map=NAME` (offline only) plays `public/game/maps/NAME.map` instead of the range (see Maps
-  below). On the dev server it also finds id's Quake maps in `tests/fixtures/quake/` (`?map=dm1`),
+- `?map=NAME` offline plays `public/game/maps/NAME.map` instead of the default map, listed in
+  `mapinfo.txt` or not (see Maps below). On the dev server it also finds id's Quake maps in `tests/fixtures/quake/` (`?map=dm1`),
   and `?map=/path/to/file.map` loads any `.map` the dev server can see.
 
 ```sh
@@ -56,7 +57,8 @@ also needs workerd's install script, which npm held back: run `npm install-scrip
 | `public/game/decorate.txt` | Root DECORATE file; `#include`s the rest of `public/game/decorate/` |
 | `public/game/modeldef.txt` | Sprite+frame to model+clip mapping, plus the shared color palette |
 | `public/game/sndinfo.txt` | Sound names to files, like GZDoom's SNDINFO |
-| `src/shared/defs/` | Tokenizer, DECORATE parser/compiler, MODELDEF and SNDINFO parsers |
+| `public/game/mapinfo.txt` | Player classes and the maps rooms can play, like GZDoom's MAPINFO |
+| `src/shared/defs/` | Tokenizer, DECORATE parser/compiler, MODELDEF, SNDINFO and MAPINFO parsers |
 | `src/shared/sim/weapons.ts` | The weapon state machine (runs on the client and the server) |
 | `src/shared/game/` | The game server, a player's simulation step, hitscan tracing, the arena |
 | `src/shared/net/protocol.ts` | Messages between client and room |
@@ -70,8 +72,10 @@ also needs workerd's install script, which npm held back: run `npm install-scrip
 ## Maps (TrenchBroom)
 
 Maps are `.map` files from [TrenchBroom](https://trenchbroom.github.io/) (2026.2 or newer), in
-`public/game/maps/`. `?map=NAME` plays `public/game/maps/NAME.map` offline; rooms still play the
-range. `range.map` is the firing range, for a start.
+`public/game/maps/`. `?map=NAME` plays `public/game/maps/NAME.map` offline. To play a map in rooms,
+give it a `map` block in `public/game/mapinfo.txt` (see MAPINFO dialect below); then
+`?room=CODE&map=NAME` opens a room on it. The first map listed is the default. `range.map` is the
+firing range, the default for now.
 
 1. Link the game config into TrenchBroom's games folder (Windows: `%AppData%\TrenchBroom\games`):
    `ln -s "$PWD/tools/trenchbroom/SlopStoppers" ~/.TrenchBroom/games/SlopStoppers`
@@ -89,6 +93,30 @@ range. `range.map` is the firing range, for a start.
   Textures); tool materials live in `special/` (`clip`, `sky` and so on), liquids in `liquid/`.
   TrenchBroom shows the textures; the game still draws each material as a flat color for now.
 - Keep sightlines short: no wide-open maps with sniper perches.
+
+## MAPINFO dialect
+
+`public/game/mapinfo.txt` is GZDoom's MAPINFO in the new (ZMAPINFO) format, with what the game uses so far:
+
+```
+include "mapinfo/more.txt"   // from the game folder, like GZDoom
+
+gameinfo
+{
+	PlayerClasses = "SS_PlayerHybrid", "SS_Player"   // the first is the default; M cycles through them
+	AddPlayerClasses = "SS_PlayerDoom"               // adds to the list instead of starting it over
+}
+
+map range "Firing Range"   // maps/range.map, and the title players see
+{
+}
+```
+
+- Only maps with a `map` block can be played in rooms, and the first one is the default (offline
+  too). A second block for the same map replaces the first.
+- Without `PlayerClasses`, every `PlayerPawn` class is playable. Class names may be unquoted.
+- GZDoom's other blocks (`episode`, `cluster`, `skill`, `DoomEdNums`, ...) and properties we don't
+  use yet are skipped with a warning, so GZDoom MAPINFO loads. Unknown keywords are errors.
 
 ## DECORATE dialect
 
@@ -160,6 +188,18 @@ It reads like GZDoom's DECORATE, with these differences:
   Calling the wrong number of arguments, a typo in a name, reusing a built-in action's name, or a
   function that ends up calling itself is a load error.
 - GZDoom actions we haven't implemented load as warnings, not errors.
+- `Player.StartItem "Class", amount` works like GZDoom's: what a player spawns with, the amount
+  defaulting to 1. A weapon comes with a full clip but no reserve, so list its ammo too. A class
+  with any start items of its own replaces its parent's whole list. You spawn holding the first
+  weapon listed that has ammo. Only weapons and ammo can be start items for now (others warn), and
+  a name that isn't an inventory class is a load error.
+- Weapon slots are GZDoom's: `Player.WeaponSlot 3, "SS_IZH43", "SS_Other"` fills a slot for a
+  player class (a child keeps its parent's slots and changes only the ones it sets), then every
+  other weapon with `Weapon.SlotNumber` (0 to 9) joins its slot, placed by `Weapon.SlotPriority`
+  (lower first; the listed weapons sit between 0 and 1, and the default puts a weapon after them).
+  A slot key picks the last weapon in the slot first and steps backward on each press; the wheel
+  goes through slots 0 to 9 in order. `Weapon.Slot Primary`/`Sidearm` is something else: it marks
+  which of endless FFA's two ammo pools a weapon belongs to, and nothing reads it yet.
 
 ## Reloading
 
@@ -223,6 +263,10 @@ same class in the page, so playing offline tests the netcode too.
   they reached cover) doesn't pay either: a shot gets no more rewind than that player's inputs
   usually claim, plus some jitter, and never more than the cap above.
 - Wall impacts from your own shots show at once; blood and damage numbers wait for the server.
+- Everything a player fires in one tic is one shot (the double-barrel's Fire is two `A_FireBullets`
+  calls, one per barrel). Each player it hits takes the bullets that hit them as one total: one
+  damage number and one blood burst. For shots of several bullets the number says how many hit,
+  out of how many were fired: `30 (5/20)`. Every bullet can still hit a different player.
 - Dying works like Doom's deathmatch: your view sinks to the floor and turns toward whoever killed
   you (the mouse does nothing while you're dead), and you respawn by pressing fire or jump, after a
   second so the trigger you were holding doesn't do it. The button you respawned with does nothing

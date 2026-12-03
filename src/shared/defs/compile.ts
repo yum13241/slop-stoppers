@@ -30,6 +30,19 @@ export interface FunctionInfo extends FunctionDef
 	file: string;
 }
 
+/** One Player.StartItem line: what a player of this class spawns with. */
+export interface StartItem
+{
+	name: string;
+	/** For ammo, how much; a weapon is just given (with a full clip, but no ammo of its own). */
+	amount: number;
+	file: string;
+	line: number;
+}
+
+/** GZDoom's weapon slots: keys 1 to 9, and 0. */
+export const WEAPON_SLOT_COUNT = 10;
+
 export interface ClassInfo
 {
 	name: string;
@@ -47,6 +60,16 @@ export interface ClassInfo
 	 * also in the states it inherits (like a ZScript virtual function).
 	 */
 	functions: Map<string, FunctionInfo>;
+	/**
+	 * Player.StartItem lines, in the order written. Like GZDoom, a class with any of its own
+	 * replaces its parent's whole list; one with none keeps the parent's.
+	 */
+	startItems: StartItem[];
+	/**
+	 * Player.WeaponSlot, one entry per slot (0 to 9): the weapons in it, in order, or null where
+	 * this class and its parents set nothing. Each slot a class sets replaces just that slot.
+	 */
+	weaponSlots: ({ weapons: string[]; file: string; line: number } | null)[];
 	file: string;
 	line: number;
 }
@@ -201,7 +224,44 @@ export function compileClasses(defs: ClassDef[], options: CompileOptions = {}): 
 	for (const def of pending.values())
 		build(def);
 
+	for (const info of classes.values())
+		checkInventoryLists(info, classes, warnings);
 	return { classes, warnings };
+}
+
+/**
+ * Start items and weapon slots name other classes, which may be defined in files included later,
+ * so they're checked once everything is built. A misspelled name is an error: otherwise everyone
+ * would quietly spawn without that gun.
+ */
+function checkInventoryLists(info: ClassInfo, classes: ReadonlyMap<string, ClassInfo>, warnings: string[]): void
+{
+	// Inherited entries were checked with the parent.
+	for (const item of info.startItems)
+	{
+		if (info.parent?.startItems.includes(item))
+			continue;
+		const target = classes.get(item.name.toLowerCase());
+		if (!target)
+			throw new DefsError(`Player.StartItem: there's no class called '${item.name}'`, item.file, item.line);
+		if (!isDescendant(target, "Inventory"))
+			throw new DefsError(`Player.StartItem: '${target.name}' isn't an inventory item, so it can't be given to a player`, item.file, item.line);
+		if (target.root !== "weapon" && target.root !== "ammo")
+			warnings.push(`${item.file}:${item.line}: Player.StartItem '${target.name}': only weapons and ammo can be start items for now; it won't be given`);
+	}
+	for (const slot of info.weaponSlots)
+	{
+		if (!slot || info.parent?.weaponSlots.includes(slot))
+			continue;
+		for (const name of slot.weapons)
+		{
+			const target = classes.get(name.toLowerCase());
+			if (!target)
+				throw new DefsError(`Player.WeaponSlot: there's no class called '${name}'`, slot.file, slot.line);
+			if (!isDescendant(target, "Weapon"))
+				throw new DefsError(`Player.WeaponSlot: '${target.name}' isn't a weapon`, slot.file, slot.line);
+		}
+	}
 }
 
 function compileClass(def: ClassDef, parent: ClassInfo | null, options: CompileOptions, warnings: string[]): ClassInfo
@@ -228,19 +288,54 @@ function compileClass(def: ClassDef, parent: ClassInfo | null, options: CompileO
 		states: parent ? [...parent.states] : [],
 		labels: new Map(parent?.labels),
 		functions: new Map(parent?.functions),
+		startItems: parent ? [...parent.startItems] : [],
+		weaponSlots: parent ? [...parent.weaponSlots] : Array.from({ length: WEAPON_SLOT_COUNT }, () => null),
 		file: def.file,
 		line: def.line,
 	};
 
+	let ownStartItems = false;
 	for (const property of def.properties)
 	{
+		let values: Value[];
 		try
 		{
-			info.properties.set(property.name.toLowerCase(), property.values.map((v) => evaluate(v, propertyContext)));
+			values = property.values.map((v) => evaluate(v, propertyContext));
 		}
 		catch (error)
 		{
 			throw new DefsError(`property ${property.name}: ${(error as Error).message}`, def.file, property.line);
+		}
+		const fail = (message: string): never =>
+		{
+			throw new DefsError(`${property.name}: ${message}`, def.file, property.line);
+		};
+		switch (property.name.toLowerCase())
+		{
+			// These two can be given many times, so they're kept as lists instead of properties.
+			case "player.startitem":
+			{
+				if (!ownStartItems)
+					info.startItems = [];
+				ownStartItems = true;
+				if (values.length < 1 || values.length > 2)
+					fail("expected a class name and an optional amount: Player.StartItem \"SS_Shells\", 40");
+				const amount = values.length > 1 ? Number(values[1]) : 1;
+				if (!Number.isInteger(amount) || amount < 0)
+					fail(`the amount must be a whole number, 0 or more, not ${values[1]}`);
+				info.startItems.push({ name: String(values[0]), amount, file: def.file, line: property.line });
+				break;
+			}
+			case "player.weaponslot":
+			{
+				const slot = Number(values[0]);
+				if (!Number.isInteger(slot) || slot < 0 || slot >= WEAPON_SLOT_COUNT)
+					fail(`the slot must be between 0 and ${WEAPON_SLOT_COUNT - 1}, not ${values[0]}`);
+				info.weaponSlots[slot] = { weapons: values.slice(1).map(String), file: def.file, line: property.line };
+				break;
+			}
+			default:
+				info.properties.set(property.name.toLowerCase(), values);
 		}
 	}
 

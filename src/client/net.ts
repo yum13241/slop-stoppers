@@ -1,8 +1,8 @@
 // How the client talks to a game: a WebSocket to a room, or (offline) a GameServer running right
 // here in the page. Both carry the same JSON, so the offline range exercises the real netcode,
 // and ?lag= gives it a fake round trip for testing prediction.
-import { ClassInfo } from "../shared/defs/compile";
 import { Arena } from "../shared/game/arena";
+import { GameData } from "../shared/game/gamedata";
 import { GameServer } from "../shared/game/server";
 import { ClientMessage, RoomRules, ServerMessage } from "../shared/net/protocol";
 import { TICRATE } from "../shared/sim/weapons";
@@ -22,6 +22,8 @@ export class SocketConnection implements Connection
 	readonly label: string;
 	onMessage: (message: ServerMessage) => void = () => {};
 	onClose: (reason: string) => void = () => {};
+	/** Why it closed, once it has. */
+	closedReason: string | null = null;
 	private readonly socket: WebSocket;
 	private readonly queue: string[] = [];
 
@@ -36,7 +38,11 @@ export class SocketConnection implements Connection
 				this.socket.send(data);
 		});
 		this.socket.addEventListener("message", (e) => this.onMessage(JSON.parse(String(e.data))));
-		this.socket.addEventListener("close", (e) => this.onClose(e.reason || `connection closed (${e.code})`));
+		this.socket.addEventListener("close", (e) =>
+		{
+			this.closedReason ??= e.reason || `connection closed (${e.code})`;
+			this.onClose(this.closedReason);
+		});
 	}
 
 	send(message: ClientMessage): void
@@ -54,6 +60,35 @@ export class SocketConnection implements Connection
 	}
 }
 
+export interface RoomJoin
+{
+	connection: SocketConnection;
+	/** Null if the room refused or the connection closed first; connection.closedReason says why. */
+	welcome: Extract<ServerMessage, { t: "welcome" }> | null;
+}
+
+/**
+ * Says hello to a room and waits for its welcome, which carries the room's rules (its map among
+ * them). Snapshots that arrive before the caller takes over the connection are dropped: the next
+ * one is never more than a couple of tics away.
+ */
+export function joinRoom(room: string, hello: Extract<ClientMessage, { t: "hello" }>): Promise<RoomJoin>
+{
+	return new Promise((resolve) =>
+	{
+		const connection = new SocketConnection(room);
+		connection.onMessage = (message) =>
+		{
+			if (message.t === "welcome")
+				resolve({ connection, welcome: message });
+			else if (message.t === "error")
+				connection.closedReason = message.message;
+		};
+		connection.onClose = () => resolve({ connection, welcome: null });
+		connection.send(hello);
+	});
+}
+
 export class LoopbackConnection implements Connection
 {
 	readonly label: string;
@@ -65,10 +100,10 @@ export class LoopbackConnection implements Connection
 	private nextTic = performance.now();
 
 	/** lag: fake round trip in milliseconds, half each way. */
-	constructor(classes: ReadonlyMap<string, ClassInfo>, arena: Arena, rules: RoomRules, private readonly lag: number)
+	constructor(game: GameData, arena: Arena, rules: RoomRules, private readonly lag: number)
 	{
 		this.label = lag > 0 ? `offline, ${lag} ms fake lag` : "offline";
-		this.server = new GameServer(classes, arena, rules);
+		this.server = new GameServer(game, arena, rules);
 		this.timer = setInterval(() => this.run(), 1000 / TICRATE / 2);
 	}
 

@@ -1,6 +1,6 @@
 // Player movement. Speeds and accelerations are in Quake units per second (32 units = 1 meter),
 // so they line up with QuakeWorld/Quake 3 numbers; Doom-only properties are per tic like Doom's.
-// The range cycles through every PlayerPawn class with M, so you can compare them live.
+// M cycles through the classes listed in mapinfo.txt's PlayerClasses, so you can compare them live.
 // These are all Player.* numbers so they can become host sliders, with these classes as presets.
 
 // SS_Player (Simple) is the parent of the others and holds what they share: body size, step
@@ -15,9 +15,27 @@
 //  - a floaty hop: about 48 units high (most of your height) and 0.62 s in the air
 // NormalizeMove makes running diagonally no faster than running straight; 0 lets forward and side
 // thrust add up as in Doom.
+//
+// Start items: every gun until there are pickups, and a full reserve for each (their ammo's
+// MaxAmount). As in GZDoom, a weapon comes with its clip loaded but no reserve, so each ammo type
+// is listed too, and you spawn holding the first weapon listed that has ammo. The others inherit this;
+// a class that lists any start items of its own replaces it.
 Actor SS_Player : PlayerPawn
 {
 	Tag "Simple"
+	Player.StartItem "SS_1911"
+	Player.StartItem "SS_AKM"
+	Player.StartItem "SS_IZH43"
+	Player.StartItem "SS_MP40"
+	Player.StartItem "SS_FAMAS"
+	Player.StartItem "SS_SKS"
+	Player.StartItem "SS_AWM"
+	Player.StartItem "SS_PistolRounds", 96
+	Player.StartItem "SS_RifleRounds", 180
+	Player.StartItem "SS_SMGRounds", 240
+	Player.StartItem "SS_BoltRounds", 25
+	Player.StartItem "SS_SKSRounds", 50
+	Player.StartItem "SS_Shells", 40
 	Player.MoveType "Doom"
 	Player.Thrust 2.75
 	Player.DoomFriction 0.7

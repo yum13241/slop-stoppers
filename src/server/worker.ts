@@ -2,11 +2,11 @@
 // Rooms are private: whoever has the code can join. A room is one Durable Object running one
 // GameServer (src/shared/game/server.ts) at 35 tics a second while anyone is connected.
 import { DurableObject } from "cloudflare:workers";
-import { compileClasses, loadDecorate } from "../shared/defs/compile";
-import { rangeArena } from "../shared/game/arena";
+import { loadMap } from "../shared/game/arena";
+import { defaultMap, findMap, loadGameData, mapPath } from "../shared/game/gamedata";
 import { GameServer } from "../shared/game/server";
 import { ClientMessage, RoomRules, ServerMessage } from "../shared/net/protocol";
-import { KNOWN_WEAPON_ACTIONS, TICRATE, WEAPON_CONSTANTS } from "../shared/sim/weapons";
+import { TICRATE } from "../shared/sim/weapons";
 
 interface Env
 {
@@ -65,7 +65,19 @@ export class Room extends DurableObject<Env>
 			if (id !== undefined)
 				return;
 			// Whoever opens the room picks its rules.
-			const game = await (this.game ??= this.createGame(message.rules));
+			let game: GameServer;
+			try
+			{
+				game = await (this.game ??= this.createGame(message.rules));
+			}
+			catch (error)
+			{
+				// A broken game file or map: say what, and let the next try start over.
+				this.game = null;
+				send(socket, { t: "error", message: `The room couldn't start: ${(error as Error).message}` });
+				socket.close(4001, "room failed to start");
+				return;
+			}
 			const joined = game.join(String(message.name ?? ""));
 			socket.serializeAttachment({ id: joined.id });
 			send(socket, joined.welcome);
@@ -121,9 +133,15 @@ export class Room extends DurableObject<Env>
 				throw new Error(`can't load ${path} (${response.status})`);
 			return response.text();
 		};
-		const defs = await loadDecorate("decorate.txt", read);
-		const { classes } = compileClasses(defs, { knownActions: KNOWN_WEAPON_ACTIONS, constants: WEAPON_CONSTANTS });
-		return new GameServer(classes, rangeArena(), { selectEmpty: rules?.selectEmpty === true, autoSwitch: rules?.autoSwitch === true, dummies: rules?.dummies === true, inputBatch: rules?.inputBatch === 1 ? 1 : 2 });
+		const game = await loadGameData(read);
+		// Only maps MAPINFO lists. Anything else (or none) plays the first one listed, and the welcome
+		// says so: its rules carry the map the room really plays.
+		const entry = (typeof rules?.map === "string" ? findMap(game, rules.map) : undefined) ?? defaultMap(game);
+		const arena = loadMap(await read(mapPath(entry.lump)), entry.lump);
+		return new GameServer(game, arena, {
+			selectEmpty: rules?.selectEmpty === true, autoSwitch: rules?.autoSwitch === true, dummies: rules?.dummies === true,
+			inputBatch: rules?.inputBatch === 1 ? 1 : 2, map: entry.lump,
+		});
 	}
 
 	private startTicking(): void

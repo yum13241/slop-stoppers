@@ -4,6 +4,7 @@ class SS_AWM : SS_Weapon
 	{
 		Tag "G42"
 		Weapon.SelectionOrder 2500
+		Weapon.SlotNumber 7
 		Weapon.AmmoType "SS_BoltRounds"
 		Weapon.AmmoUse 1
 		Weapon.ClipCapacity 1

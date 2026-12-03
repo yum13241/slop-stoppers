@@ -1,13 +1,11 @@
 import * as THREE from "three";
-import { ClassInfo, compileClasses, loadDecorate } from "../shared/defs/compile";
 import { ModelDef, parseModelDef } from "../shared/defs/modeldef";
 import { parseSndInfo, SoundInfo } from "../shared/defs/sndinfo";
-import { KNOWN_WEAPON_ACTIONS, WEAPON_CONSTANTS } from "../shared/sim/weapons";
+import { GameData, loadGameData } from "../shared/game/gamedata";
 
-export interface GameDefs
+/** Everything the room loads, plus what only the page needs: models and sounds. */
+export interface GameDefs extends GameData
 {
-	classes: Map<string, ClassInfo>;
-	warnings: string[];
 	models: ModelDef[];
 	palette: Map<string, number>;
 	sounds: SoundInfo;
@@ -15,7 +13,7 @@ export interface GameDefs
 
 const GAME_ROOT = "/game/";
 
-async function readGameFile(path: string): Promise<string>
+export async function readGameFile(path: string): Promise<string>
 {
 	// Bust the cache so edited weapon files show up on reload while balancing.
 	const response = await fetch(`${GAME_ROOT}${path}?t=${Date.now()}`);
@@ -26,14 +24,14 @@ async function readGameFile(path: string): Promise<string>
 
 export async function loadGameDefs(): Promise<GameDefs>
 {
-	const defs = await loadDecorate("decorate.txt", readGameFile);
-	const { classes, warnings } = compileClasses(defs, { knownActions: KNOWN_WEAPON_ACTIONS, constants: WEAPON_CONSTANTS });
+	const game = await loadGameData(readGameFile);
+	const warnings = [...game.warnings];
 	const modelFile = parseModelDef(await readGameFile("modeldef.txt"), "modeldef.txt");
 	const sounds = parseSndInfo(await readGameFile("sndinfo.txt"), "sndinfo.txt");
 	warnings.push(...sounds.warnings);
 	for (const warning of warnings)
 		console.warn(warning);
-	return { classes, warnings, models: modelFile.models, palette: modelFile.materials, sounds };
+	return { ...game, warnings, models: modelFile.models, palette: modelFile.materials, sounds };
 }
 
 /** The global palette with a Model block's own Material lines on top. */

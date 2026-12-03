@@ -1,4 +1,4 @@
-// The game client, on the firing-range arena: ?room=CODE joins a room, anything else plays offline
+// The game client: ?room=CODE joins a room, anything else plays offline
 // against a GameServer running in the page (with the practice dummies), through the same netcode.
 //
 // Your own movement and gun are predicted: every tic runs your input locally right away and sends
@@ -8,19 +8,21 @@
 // else is drawn a few tics in the past, between snapshots (see remotes.ts).
 import * as THREE from "three";
 import { ClassInfo } from "../shared/defs/compile";
-import { Arena, hidesFaces, isHidden, isLiquid, loadMap, RANGE_MATERIALS, rangeArena } from "../shared/game/arena";
-import { LOADOUT, PlayerSim, playerClasses, predictionMatches, sanitizeInput } from "../shared/game/player";
+import { Arena, hidesFaces, isHidden, isLiquid, loadMap, RANGE_MATERIALS } from "../shared/game/arena";
+import { defaultMap, findMap, GameData, mapPath, startingWeapons } from "../shared/game/gamedata";
+import { PlayerSim, predictionMatches, sanitizeInput } from "../shared/game/player";
+import { cycleWeapon as nextWeapon, pickWeapon } from "../shared/game/slots";
 import { traceBullets } from "../shared/game/trace";
 import { GameEvent, NetInput, PlayerSnapshot, PredictedState, RoomRules, ServerMessage } from "../shared/net/protocol";
 import { UNITS_PER_METER } from "../shared/sim/movement";
 import { VisibleFace, visibleFaces } from "../shared/world/csg";
 import { TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
 import { SoundPlayer } from "./audio";
-import { GameDefs, loadGameDefs } from "./defs-loader";
+import { GameDefs, loadGameDefs, readGameFile } from "./defs-loader";
 import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
 import { ModelLibrary } from "./models";
 import { PerfGraph } from "./perf";
-import { Connection, LoopbackConnection, SocketConnection } from "./net";
+import { Connection, joinRoom, LoopbackConnection, RoomJoin } from "./net";
 import { RemotePlayers } from "./remotes";
 import { Viewmodel } from "./viewmodel";
 
@@ -82,13 +84,27 @@ export async function startGame(): Promise<void>
 	const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.05, 300);
 	camera.rotation.order = "YXZ";
 	const room = params.get("room");
-	const arena = await loadArena(params.get("map"), room);
+	const name = params.get("name") ?? "Player";
+	const requestedMap = params.get("map");
+	// Only count when you open the room (or play offline). Offline you get the dummies to shoot at.
+	const requestedRules: RoomRules = {
+		selectEmpty: params.has("selectempty"),
+		autoSwitch: params.has("autoswitch"),
+		dummies: room ? params.has("dummies") : !params.has("nodummies"),
+		inputBatch: params.get("inputs") === "1" ? 1 : 2,
+		map: requestedMap,
+	};
+	// A room plays the map whoever opened it asked for, so join first, then load the map it says.
+	const [loadedDefs, joining] = await Promise.all([loadGameDefs(), room ? joinRoom(room, { t: "hello", name, rules: requestedRules }) : null]);
+	let defs = loadedDefs;
+	// If the room didn't let us in, there's nothing to play anyway; draw the default map behind the message.
+	const roomMap = joining?.welcome?.rules.map ?? defaultMap(defs).lump;
+	const arena = joining ? await mapArena(roomMap) : await loadArena(requestedMap, defs);
 	buildArena(scene, arena);
 
 	const library = new ModelLibrary();
-	let defs = await loadGameDefs();
 	const viewmodel = new Viewmodel(defs, library);
-	viewmodel.preload(LOADOUT);
+	viewmodel.preload(startingWeapons(defs));
 	const sounds = new SoundPlayer(Number(params.get("volume") ?? 0.5));
 	void sounds.setSounds(defs.sounds);
 	if (arena.name === "range")
@@ -96,14 +112,6 @@ export async function startGame(): Promise<void>
 
 	const bloodParam = params.get("blood");
 	const effects = new Effects(scene, arena.world, bloodParam && bloodParam in BLOOD_COLORS ? (bloodParam as BloodColor) : "red");
-	const name = params.get("name") ?? "Player";
-	// Only count when you open the room (or play offline). Offline you get the dummies to shoot at.
-	const requestedRules: RoomRules = {
-		selectEmpty: params.has("selectempty"),
-		autoSwitch: params.has("autoswitch"),
-		dummies: room ? params.has("dummies") : !params.has("nodummies"),
-		inputBatch: params.get("inputs") === "1" ? 1 : 2,
-	};
 	/** Inputs per message, from the room's rules. */
 	let inputBatch = 2;
 
@@ -145,14 +153,32 @@ export async function startGame(): Promise<void>
 	const remotes = new RemotePlayers(scene, library, () => myId);
 	/** One object per remote player, so their sounds use their own channels. */
 	const soundSources = new Map<number, object>();
-	let connection = connect(defs.classes);
+	let connection = joining ? adopt(joining) : connect(defs);
+	if (joining?.welcome && requestedMap !== null && requestedMap.toLowerCase() !== roomMap.toLowerCase())
+		killfeed.push({ text: `This room plays ${findMap(defs, roomMap)?.title ?? roomMap}: ?map only counts for whoever opens a room, and only maps listed in mapinfo.txt`, until: performance.now() / 1000 + KILLFEED_SECONDS * 2 });
 
-	function connect(classes: ReadonlyMap<string, ClassInfo>): Connection
+	/** Offline: a game server in this page. */
+	function connect(game: GameData): Connection
 	{
-		const created = room ? new SocketConnection(room) : new LoopbackConnection(classes, arena, requestedRules, Number(params.get("lag") ?? 0));
+		const created = new LoopbackConnection(game, arena, requestedRules, Number(params.get("lag") ?? 0));
 		created.onMessage = (message) => receive(message);
 		created.onClose = (reason) => { status = reason; };
 		created.send({ t: "hello", name, rules: requestedRules });
+		return created;
+	}
+
+	/** The room joined before the map loaded: take over its socket and act on its welcome. */
+	function adopt(joined: RoomJoin): Connection
+	{
+		const created = joined.connection;
+		created.onMessage = (message) => receive(message);
+		created.onClose = (reason) => { status = reason; };
+		if (created.closedReason !== null)
+			status = created.closedReason;
+		const welcome = joined.welcome;
+		// After `connection` is set, which the welcome reads.
+		if (welcome)
+			queueMicrotask(() => receive(welcome));
 		return created;
 	}
 
@@ -162,7 +188,7 @@ export async function startGame(): Promise<void>
 		{
 			case "welcome":
 				myId = message.id;
-				me = new PlayerSim(defs.classes, message.rules, message.seed);
+				me = new PlayerSim(defs, message.rules, message.seed);
 				inputBatch = message.rules.inputBatch === 1 ? 1 : 2;
 				started = false;
 				status = connection.label;
@@ -320,7 +346,7 @@ export async function startGame(): Promise<void>
 				if (event.p === myId && event.victim !== myId)
 				{
 					hitsConfirmed++;
-					showDamage(labels, camera, at, event.damage);
+					showDamage(labels, camera, at, event.damage, event.of > 1 ? `${event.pellets}/${event.of}` : null);
 				}
 				if (event.victim === myId)
 					hurtOverlay.style.opacity = String(Math.min(0.6, 0.15 + event.damage / 150));
@@ -353,9 +379,15 @@ export async function startGame(): Promise<void>
 	addEventListener("keydown", (e) =>
 	{
 		keys.add(e.code);
-		const digit = Number(e.key);
-		if (digit >= 1 && digit <= LOADOUT.length)
-			selectWeapon(LOADOUT[digit - 1]!);
+		// The keys by position, so they're the number row (or pad) on any keyboard layout.
+		const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
+		if (digit && me)
+		{
+			const current = selectRequest ?? (me.weapon.pending ?? me.weapon.ready)?.info.name ?? null;
+			const pick = pickWeapon(me.slots, Number(digit[1]), current, (weapon) => me!.weapon.canSelect(weapon));
+			if (pick)
+				selectWeapon(pick);
+		}
 		if (e.code === "KeyZ")
 			buttons.zoom = pressed.zoom = true;
 		if (e.code === "KeyR")
@@ -507,22 +539,15 @@ export async function startGame(): Promise<void>
 		selectRequest = className;
 	}
 
-	/** The wheel steps over weapons you can't select (empty ones, unless the room allows it). */
+	/** The wheel goes through the slots in order and steps over weapons you can't select (empty ones, unless the room allows it). */
 	function cycleWeapon(step: number): void
 	{
 		if (!me)
 			return;
-		const current = selectRequest ?? (me.weapon.pending ?? me.weapon.ready)?.info.name;
-		const from = current ? LOADOUT.indexOf(current) : 0;
-		for (let i = 1; i < LOADOUT.length; i++)
-		{
-			const candidate = LOADOUT[(from + step * i + LOADOUT.length * i) % LOADOUT.length]!;
-			if (me.weapon.canSelect(candidate))
-			{
-				selectRequest = candidate;
-				return;
-			}
-		}
+		const current = selectRequest ?? (me.weapon.pending ?? me.weapon.ready)?.info.name ?? null;
+		const pick = nextWeapon(me.slots, current, step > 0 ? 1 : -1, (weapon) => me!.weapon.canSelect(weapon));
+		if (pick)
+			selectRequest = pick;
 	}
 
 	async function reloadDefs(): Promise<void>
@@ -538,7 +563,7 @@ export async function startGame(): Promise<void>
 			defs = await loadGameDefs();
 			library.clear();
 			viewmodel.setDefs(defs);
-			viewmodel.preload(LOADOUT);
+			viewmodel.preload(startingWeapons(defs));
 			void sounds.setSounds(defs.sounds);
 			connection.close();
 			me = null;
@@ -547,7 +572,7 @@ export async function startGame(): Promise<void>
 			unacked = [];
 			outgoing = [];
 			predicted.clear();
-			connection = connect(defs.classes);
+			connection = connect(defs);
 			killfeed.push({ text: `reloaded weapon files and models (${defs.warnings.length} warnings)`, until: performance.now() / 1000 + KILLFEED_SECONDS });
 		}
 		catch (error)
@@ -574,7 +599,7 @@ export async function startGame(): Promise<void>
 		sounds,
 		user: () => me?.weapon,
 		drawn: (id: number) => ({ tick: remotes.drawnTick, at: remotes.positionOf(id)?.toArray() }),
-		net: () => ({ lastMismatch, hitsSeen, hitsConfirmed, dropped: connection instanceof LoopbackConnection ? connection.server.droppedInputs : null, id: myId, started, ping, corrections, health, unacked: unacked.length, players: scoreboard, status, renderTick: renderTick(), latestTick }),
+		net: () => ({ map: arena.name, roomMap, brushes: arena.world.brushes.length, lastMismatch, hitsSeen, hitsConfirmed, dropped: connection instanceof LoopbackConnection ? connection.server.droppedInputs : null, id: myId, started, ping, corrections, health, unacked: unacked.length, players: scoreboard, status, renderTick: renderTick(), latestTick }),
 		state: () => ({ weapon: me?.weapon.ready?.info.name, sprite: me?.weapon.psprite.sprite, frame: me?.weapon.psprite.frame, y: me?.weapon.psprite.y }),
 	};
 
@@ -640,8 +665,11 @@ export async function startGame(): Promise<void>
 			outgoing = [];
 		}
 		eyeCurrent.copy(eyeOf(me));
+		// Like the server, a tic's shots count as one: one hit per player they hit.
+		const hitTargets = new Set<number>();
 		for (const event of events)
-			weaponEvent(event, me);
+			weaponEvent(event, me, hitTargets);
+		hitsSeen += hitTargets.size;
 		viewmodel.afterTic(me.weapon);
 
 		const speed = me.mover.onGround ? me.mover.horizontalSpeed : 0;
@@ -651,7 +679,7 @@ export async function startGame(): Promise<void>
 	}
 
 	/** Your own weapon's events: shown at once, without waiting for the server. */
-	function weaponEvent(event: WeaponEvent, sim: PlayerSim): void
+	function weaponEvent(event: WeaponEvent, sim: PlayerSim, hitTargets: Set<number>): void
 	{
 		switch (event.type)
 		{
@@ -668,7 +696,11 @@ export async function startGame(): Promise<void>
 				const targets = remotes.drawnBoxes(sim.params.radius, sim.params.height);
 				const results = traceBullets(origin, sim.yaw, sim.pitch, event.bullets, event.range, arena.world, targets);
 				const from = new THREE.Vector3(...origin);
-				hitsSeen += new Set(results.flatMap((r) => (r.target === null ? [] : [r.target]))).size;
+				for (const result of results)
+				{
+					if (result.target !== null)
+						hitTargets.add(result.target);
+				}
 				let first: THREE.Vector3 | null = null;
 				results.forEach((result, i) =>
 				{
@@ -775,7 +807,7 @@ export async function startGame(): Promise<void>
 			net,
 			`${sim.alive ? `health ${health}` : deadTics >= RESPAWN_PROMPT_TICS ? "you died: fire or jump to respawn" : "you died"}   frags ${mine?.frags ?? 0}   deaths ${mine?.deaths ?? 0}`,
 			`${tagOf(defs.classes, user.ready?.info.name ?? null)}${user.pending ? ` -> ${tagOf(defs.classes, user.pending.info.name)}` : ""}   ${ammoText(user)}   zoom ${user.zoomFactor.toFixed(1)}x`,
-			`${tagOf(defs.classes, playerClasses(defs.classes)[sim.moveClass]?.name ?? null)} movement   ${Math.round(sim.mover.movedSpeed * UNITS_PER_METER)} ups${sim.mover.onGround ? "" : "   (air)"}   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
+			`${tagOf(defs.classes, defs.playerClasses[sim.moveClass]?.name ?? null)} movement   ${Math.round(sim.mover.movedSpeed * UNITS_PER_METER)} ups${sim.mover.onGround ? "" : "   (air)"}   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
 			"",
 			...killfeed.filter((k) => k.until >= now).map((k) => k.text),
 		];
@@ -785,7 +817,7 @@ export async function startGame(): Promise<void>
 			for (const p of [...scoreboard].sort((a, b) => b.frags - a.frags || a.deaths - b.deaths))
 				lines.push(`${(p.id === myId ? `${p.name} (you)` : p.name).padEnd(22)}${String(p.frags).padStart(5)}${String(p.deaths).padStart(8)}${p.lagging ? "   lagging" : ""}`);
 		}
-		lines.push("", "click to look  WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  1-7 weapons  R reload  Tab scores  H hand  B blood  F5 reload weapon files (offline)", ...defs.warnings.slice(0, 4));
+		lines.push("", "click to look  WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  0-9 weapon slots  R reload  Tab scores  H hand  B blood  F5 reload weapon files (offline)", ...defs.warnings.slice(0, 4));
 		return lines.join("\n");
 	}
 }
@@ -819,19 +851,27 @@ function gpuName(renderer: THREE.WebGLRenderer): string
 }
 
 /**
- * The arena to play: the firing range, or (offline only, for now) ?map=NAME: public/game/maps/NAME.map,
- * or on the dev server one of the Quake maps in tests/fixtures/quake. On the dev server,
- * ?map=/some/path.map loads any .map it can see.
+ * A map from the game folder, by its lump name: the one a room plays, or the default. If it won't
+ * load, the game would be on a map this page can't draw, so that's an error.
  */
-async function loadArena(map: string | null, room: string | null): Promise<Arena>
+async function mapArena(map: string): Promise<Arena>
 {
+	const arena = loadMap(await readGameFile(mapPath(map)), map);
+	for (const warning of arena.warnings)
+		console.warn(`${mapPath(map)}: ${warning}`);
+	return arena;
+}
+
+/**
+ * The arena to play offline: MAPINFO's first map, or ?map=NAME: public/game/maps/NAME.map (listed in
+ * MAPINFO or not), or on the dev server one of the Quake maps in tests/fixtures/quake. On the dev
+ * server, ?map=/some/path.map loads any .map it can see.
+ */
+async function loadArena(map: string | null, game: GameData): Promise<Arena>
+{
+	const fallback = defaultMap(game).lump;
 	if (!map)
-		return rangeArena();
-	if (room)
-	{
-		console.warn("?map only works offline: rooms play the range");
-		return rangeArena();
-	}
+		return mapArena(fallback);
 	const urls: string[] = [];
 	if (map.startsWith("/"))
 	{
@@ -855,8 +895,8 @@ async function loadArena(map: string | null, room: string | null): Promise<Arena
 			console.warn(`${url}: ${warning}`);
 		return arena;
 	}
-	console.warn(`?map=${map}: no such map (tried ${urls.join(", ") || "nothing"}); playing the range`);
-	return rangeArena();
+	console.warn(`?map=${map}: no such map (tried ${urls.join(", ") || "nothing"}); playing ${fallback}`);
+	return mapArena(fallback);
 }
 
 const RANGE_COLORS: Record<string, number> = {
@@ -969,22 +1009,31 @@ async function placeProps(scene: THREE.Scene, library: ModelLibrary): Promise<vo
 	scene.add(grenade.root);
 }
 
-function showDamage(container: HTMLElement, camera: THREE.Camera, at: THREE.Vector3, amount: number): void
+/** pellets: "8/10" for shots of several bullets (how many hit), shown smaller after the damage. */
+function showDamage(container: HTMLElement, camera: THREE.Camera, at: THREE.Vector3, amount: number, pellets: string | null): void
 {
 	const projected = at.clone().project(camera);
 	if (projected.z > 1)
 		return;
 	const label = container.appendChild(document.createElement("div"));
 	label.textContent = String(amount);
+	if (pellets)
+	{
+		const count = label.appendChild(document.createElement("span"));
+		count.textContent = ` (${pellets})`;
+		count.style.fontWeight = "normal";
+		count.style.fontSize = "10px";
+	}
 	label.style.left = `${(projected.x * 0.5 + 0.5) * innerWidth}px`;
 	label.style.top = `${(-projected.y * 0.5 + 0.5) * innerHeight}px`;
 	label.style.color = "#ffd04a";
 	label.style.fontWeight = "bold";
-	label.style.transition = "transform 0.8s, opacity 0.8s";
-	requestAnimationFrame(() =>
-	{
-		label.style.transform = "translate(-50%, -30px)";
-		label.style.opacity = "0";
-	});
-	setTimeout(() => label.remove(), 900);
+	// An animation, not a CSS transition: a transition started on the next frame was skipped whenever
+	// the hit arrived between frames (the browser never drew the starting state), so the number
+	// jumped straight to invisible. An animation always starts from its first keyframe.
+	const fade = label.animate([
+		{ transform: "translate(-50%, 0)", opacity: 1 },
+		{ transform: "translate(-50%, -30px)", opacity: 0 },
+	], { duration: 800, fill: "forwards" });
+	fade.onfinish = () => label.remove();
 }
