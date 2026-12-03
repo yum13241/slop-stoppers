@@ -17,6 +17,7 @@ import { cycleWeapon as nextWeapon, pickWeapon } from "../shared/game/slots";
 import { traceBullets } from "../shared/game/trace";
 import { GameEvent, NetInput, PlayerSnapshot, PredictedState, RoomRules, ServerMessage } from "../shared/net/protocol";
 import { FullSnapshot, SnapshotReader } from "../shared/net/snapshots";
+import { ROOM_CODE } from "../shared/net/signal";
 import { UNITS_PER_METER } from "../shared/sim/movement";
 import { VisibleFace, visibleFaces } from "../shared/world/csg";
 import { TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
@@ -30,7 +31,8 @@ import { LoadoutMenu, savedPrimary } from "./loadout-menu";
 import { ModelLibrary } from "./models";
 import { PerfGraph } from "./perf";
 import { renderPreviews } from "./previews";
-import { Connection, joinRoom, LoopbackConnection, RoomJoin } from "./net";
+import { Connection, JoinableConnection, joinRoom, LoopbackConnection, RoomJoin, SocketConnection } from "./net";
+import { HostedConnection, HostSession, randomCode } from "./p2p";
 import { RemotePlayers } from "./remotes";
 import { Viewmodel } from "./viewmodel";
 
@@ -93,21 +95,38 @@ export async function startGame(): Promise<void>
 
 	const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.05, 300);
 	camera.rotation.order = "YXZ";
+	// Three ways to play with others: a room on Cloudflare (?room=CODE), hosting in this browser
+	// (?host, or ?host=CODE to pick the code), or joining a game someone hosts (?join=CODE).
 	const room = params.get("room");
+	const join = params.get("join");
+	let hostCode = params.has("host") ? (params.get("host") ?? "").toUpperCase() : null;
+	if (hostCode !== null && !ROOM_CODE.test(hostCode))
+	{
+		hostCode = randomCode();
+		// Into the address bar, so a reload hosts under the same code.
+		params.set("host", hostCode);
+		history.replaceState(null, "", `?${params.toString()}`);
+	}
+	const online = room !== null || join !== null || hostCode !== null;
 	const name = params.get("name") ?? "Player";
 	const requestedMap = params.get("map");
-	// Only count when you open the room (or play offline). Offline you get the dummies to shoot at.
+	// Only count when you open the room or host (or play offline). Offline you get the dummies to shoot at.
 	const requestedRules: RoomRules = {
 		selectEmpty: params.has("selectempty"),
 		autoSwitch: params.has("autoswitch"),
-		dummies: room ? params.has("dummies") : !params.has("nodummies"),
+		dummies: online ? params.has("dummies") : !params.has("nodummies"),
 		inputBatch: params.get("inputs") === "1" ? 1 : 2,
 		map: requestedMap,
-		// The kill command: always offline, and in a room only if whoever opens it says so.
-		suicide: room ? params.has("suicide") : true,
+		// The kill command: always offline, and online only if whoever opens the game says so.
+		suicide: online ? params.has("suicide") : true,
 	};
-	// A room plays the map whoever opened it asked for, so join first, then load the map it says.
-	const [loadedDefs, joining] = await Promise.all([loadGameDefs(), room ? joinRoom(room, { t: "hello", name, rules: requestedRules, primary: savedPrimary() }) : null]);
+	const hosting = hostCode !== null ? new HostSession(hostCode, requestedRules) : null;
+	const joinWith: JoinableConnection | null = hosting ? hosting.local
+		: room !== null ? new SocketConnection(room)
+		: join !== null ? new HostedConnection(join)
+		: null;
+	// A game plays the map whoever opened it asked for, so join first, then load the map it says.
+	const [loadedDefs, joining] = await Promise.all([loadGameDefs(), joinWith ? joinRoom(joinWith, { t: "hello", name, rules: requestedRules, primary: savedPrimary() }) : null]);
 	let defs = loadedDefs;
 	// If the room didn't let us in, there's nothing to play anyway; draw the default map behind the message.
 	const roomMap = joining?.welcome?.rules.map ?? defaultMap(defs).lump;
@@ -190,6 +209,16 @@ export async function startGame(): Promise<void>
 	const playHud = new Hud(aspectSetting);
 	/** A line in the message area (top left), for a few seconds. */
 	const notify = (text: string, seconds = KILLFEED_SECONDS) => playHud.message(text, performance.now() / 1000 + seconds);
+	if (hosting)
+	{
+		const showStatus = () =>
+		{
+			playHud.scoreNote = hosting.status.good ? `Hosting: players join at ${hosting.joinLink} (code ${hosting.code})` : hosting.status.text;
+			notify(hosting.status.good ? `Hosting. Players join at ${hosting.joinLink} (click to copy it; Tab shows it again)` : hosting.status.text, 20);
+		};
+		hosting.onStatus = showStatus;
+		showStatus();
+	}
 	// The developer overlay (network numbers, movement, keys): F3, remembered.
 	let devHud = (() =>
 	{
@@ -227,7 +256,8 @@ export async function startGame(): Promise<void>
 	function adopt(joined: RoomJoin): Connection
 	{
 		const created = joined.connection;
-		created.onMessage = (message) => receive(message);
+		// Keep holding until the welcome below has been taken in, then hand over in order.
+		created.onMessage = (message) => joined.held.push(message);
 		created.onClose = (reason) => { status = reason; notify(reason, 60); };
 		if (created.closedReason !== null)
 		{
@@ -236,8 +266,14 @@ export async function startGame(): Promise<void>
 		}
 		const welcome = joined.welcome;
 		// After `connection` is set, which the welcome reads.
-		if (welcome)
-			queueMicrotask(() => receive(welcome));
+		queueMicrotask(() =>
+		{
+			if (welcome)
+				receive(welcome);
+			for (const message of joined.held.splice(0))
+				receive(message);
+			created.onMessage = (message) => receive(message);
+		});
 		return created;
 	}
 
@@ -545,6 +581,19 @@ export async function startGame(): Promise<void>
 	 * Raw mouse input where the browser has it (unadjustedMovement): no OS acceleration, and none
 	 * of the occasional bogus jumps some browsers' pointer lock otherwise reports.
 	 */
+	/** Hosting: the first click puts the join link on the clipboard (browsers only allow it on a click). */
+	let linkCopied = false;
+	function copyJoinLink(): void
+	{
+		if (!hosting || linkCopied || !navigator.clipboard)
+			return;
+		linkCopied = true;
+		navigator.clipboard.writeText(hosting.joinLink).then(
+			() => notify(`Copied the join link: ${hosting.joinLink}`, 10),
+			() => { linkCopied = false; },
+		);
+	}
+
 	function lockPointer(): void
 	{
 		if (params.get("rawmouse") === "0")
@@ -569,7 +618,10 @@ export async function startGame(): Promise<void>
 		if (document.pointerLockElement !== canvas)
 		{
 			if (e.target === canvas)
+			{
 				lockPointer();
+				copyJoinLink();
+			}
 			return;
 		}
 		if (e.button === 0)
@@ -679,10 +731,10 @@ export async function startGame(): Promise<void>
 
 	async function reloadDefs(): Promise<void>
 	{
-		if (room)
+		if (online)
 		{
-			// The room's weapons come from the deployment; editing local files would only desync you.
-			notify("F5 reloads weapon files offline only; rooms use the deployed ones");
+			// The game's weapons come from whoever runs it; editing local files would only desync you.
+			notify("F5 reloads weapon files offline only; online games use the ones they started with");
 			return;
 		}
 		try

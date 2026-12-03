@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { ModelDef, parseModelDef } from "../shared/defs/modeldef";
 import { parseSndInfo, SoundInfo } from "../shared/defs/sndinfo";
 import { GameData, loadGameData } from "../shared/game/gamedata";
+import { GAME_ROOT, readGameFile } from "./game-files";
 
 /** Everything the room loads, plus what only the page needs: models and sounds. */
 export interface GameDefs extends GameData
@@ -11,16 +12,7 @@ export interface GameDefs extends GameData
 	sounds: SoundInfo;
 }
 
-const GAME_ROOT = "/game/";
-
-export async function readGameFile(path: string): Promise<string>
-{
-	// Bust the cache so edited weapon files show up on reload while balancing.
-	const response = await fetch(`${GAME_ROOT}${path}?t=${Date.now()}`);
-	if (!response.ok)
-		throw new Error(`can't load ${path} (${response.status})`);
-	return response.text();
-}
+export { readGameFile };
 
 export async function loadGameDefs(): Promise<GameDefs>
 {

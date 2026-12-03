@@ -351,6 +351,13 @@ html, body
 	font-size: calc(22 * var(--u));
 }
 
+#playhud .scores .note
+{
+	margin: calc(10 * var(--u)) 0 0;
+	font-size: calc(16 * var(--u));
+	color: #c8ccd4;
+}
+
 #playhud .scores table
 {
 	border-collapse: collapse;

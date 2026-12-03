@@ -24,8 +24,13 @@ npm run dev      # http://localhost:5173
   the default) keeps it inside a box of that shape, centered, so on a wide screen it sits where a
   4:3 screen's edges would be; nothing is stretched. The choice is remembered. It scales with the
   window's height.
-- `/?hostcheck` checks whether players could connect to a game hosted in this browser (hosting from
-  a browser is planned; it isn't playable yet). It asks two public STUN servers (Cloudflare's and
+- `/?host&name=You` hosts a game in this browser: the game server runs in your browser, and the
+  people you invite connect straight to you, with nothing going through Cloudflare but the
+  introductions. It makes up a code (or pick one: `?host=CODE`); the first click copies the join
+  link, `/?join=CODE`, to the clipboard, and holding Tab shows it under the scores. The same rules
+  as opening a room apply (`?map=`, `?dummies` and so on). Players and host see each other's IP
+  addresses, as in any direct connection. If the host closes the tab, the game ends.
+- `/?hostcheck` checks whether players could connect to a game hosted in this browser. It asks two public STUN servers (Cloudflare's and
   Google's) how this computer's address looks from outside: if the router keeps the same public port
   for both, players can usually connect directly; a different port for each (a symmetric NAT) means
   most can't. It also shows the public IPv4 and IPv6 addresses, and the upload a host would need for
@@ -71,12 +76,17 @@ and 60 m. Kills assume every bullet hits, with `Weapon.Falloff`, each tic's dama
 armor's share, as the server does. Other distances and targets:
 `npm run firerate -- 5 20 50 --health 150 --armor 100 --save 33.335`.
 
-Rooms need the Worker. `npm run worker:dev` serves everything from the last build on :8787. To work
-on the client with hot reload instead, run `npm run worker:watch` and `npx wrangler dev` next to
-`npm run dev`: Vite passes `/room` through to the Worker, so `?room=` works on :5173 too. The room
+Rooms and hosting need the Worker (hosting only to introduce players). `npm run worker:dev` serves
+everything from the last build on :8787. To work on the client with hot reload instead, run
+`npm run worker:watch` and `npx wrangler dev` next to `npm run dev`: Vite passes `/room` and
+`/signal` through to the Worker, so `?room=`, `?host` and `?join=` work on :5173 too. The room
 reads the weapon files from `dist/`, so it only sees edits once they're rebuilt. `wrangler dev`
 also needs workerd's install script, which npm held back: run `npm install-scripts approve workerd`
 (or `npm rebuild workerd`) once.
+
+To put it online: `npx wrangler login` once, then `npm run build && npx wrangler deploy`. The
+Worker is named `slopstoppers`, so it lands at `https://slopstoppers.<your subdomain>.workers.dev`.
+Durable Objects on the free plan need the SQLite kind, which both of ours are.
 
 ## Layout
 
@@ -382,6 +392,16 @@ same class in the page, so playing offline tests the netcode too.
   one farthest from everyone. Practice dummies get up on their own.
 - Sounds that happen before a window has been clicked are dropped: browsers keep a page silent
   until then.
+- A hosted game (`?host`) runs the same `GameServer` in a web worker in the host's browser, since
+  browsers slow a page's own timers to about once a second while its tab is in the background
+  (`src/client/host-worker.ts`, with `PeerRoom` in `src/shared/net/peer-room.ts`). The page
+  carries messages between it and everyone: the host's own player through the worker, everyone
+  else over WebRTC data channels (`src/client/p2p.ts`), reliable and ordered like a WebSocket.
+  To connect, a joining player and the host trade a WebRTC offer, answer and ICE candidates
+  through the Worker's `Signal` Durable Object at `/signal/CODE`, which only the host stays
+  connected to. Both ask public STUN servers (Cloudflare's and Google's) for their public address.
+  There's no relay (TURN) and no fallback to a Cloudflare room yet: when a direct connection
+  can't be made (a symmetric NAT on either end), joining fails after 20 seconds and says so.
 
 ## Running dry
 

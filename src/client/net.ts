@@ -17,7 +17,13 @@ export interface Connection
 	close(): void;
 }
 
-export class SocketConnection implements Connection
+/** A connection that can be refused or lost before the game takes it over: closedReason says why. */
+export interface JoinableConnection extends Connection
+{
+	closedReason: string | null;
+}
+
+export class SocketConnection implements JoinableConnection
 {
 	readonly label: string;
 	onMessage: (message: ServerMessage) => void = () => {};
@@ -32,15 +38,22 @@ export class SocketConnection implements Connection
 		this.label = `room ${room.toUpperCase()}`;
 		const scheme = location.protocol === "https:" ? "wss" : "ws";
 		this.socket = new WebSocket(`${scheme}://${location.host}/room/${encodeURIComponent(room)}`);
+		let opened = false;
 		this.socket.addEventListener("open", () =>
 		{
+			opened = true;
 			for (const data of this.queue.splice(0))
 				this.socket.send(data);
 		});
 		this.socket.addEventListener("message", (e) => this.onMessage(JSON.parse(String(e.data))));
 		this.socket.addEventListener("close", (e) =>
 		{
-			this.closedReason ??= e.reason || `connection closed (${e.code})`;
+			// Never connected: nothing answers at /room. Under `npm run dev`, Vite passes it on to a
+			// local Worker, which has to be started separately.
+			const unreachable = import.meta.env.DEV
+				? "Couldn't reach the room server. With npm run dev, rooms also need `npx wrangler dev` running (see the README)."
+				: "Couldn't reach the room server.";
+			this.closedReason ??= e.reason || (opened ? `connection closed (${e.code})` : unreachable);
 			this.onClose(this.closedReason);
 		});
 	}
@@ -62,29 +75,36 @@ export class SocketConnection implements Connection
 
 export interface RoomJoin
 {
-	connection: SocketConnection;
+	connection: JoinableConnection;
 	/** Null if the room refused or the connection closed first; connection.closedReason says why. */
 	welcome: Extract<ServerMessage, { t: "welcome" }> | null;
+	/**
+	 * Everything after the welcome, until the caller takes over the connection (it keeps filling
+	 * until then). Snapshots only carry what changed, so none can be skipped.
+	 */
+	held: ServerMessage[];
 }
 
 /**
  * Says hello to a room and waits for its welcome, which carries the room's rules (its map among
- * them). Snapshots that arrive before the caller takes over the connection are dropped: the next
- * one is never more than a couple of tics away.
+ * them). Messages after it are held for the caller (see RoomJoin.held).
  */
-export function joinRoom(room: string, hello: Extract<ClientMessage, { t: "hello" }>): Promise<RoomJoin>
+export function joinRoom(connection: JoinableConnection, hello: Extract<ClientMessage, { t: "hello" }>): Promise<RoomJoin>
 {
 	return new Promise((resolve) =>
 	{
-		const connection = new SocketConnection(room);
+		const held: ServerMessage[] = [];
 		connection.onMessage = (message) =>
 		{
 			if (message.t === "welcome")
-				resolve({ connection, welcome: message });
+			{
+				resolve({ connection, welcome: message, held });
+				connection.onMessage = (later) => held.push(later);
+			}
 			else if (message.t === "error")
 				connection.closedReason = message.message;
 		};
-		connection.onClose = () => resolve({ connection, welcome: null });
+		connection.onClose = () => resolve({ connection, welcome: null, held });
 		connection.send(hello);
 	});
 }

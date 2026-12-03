@@ -79,8 +79,16 @@ export default defineConfig({
 		chunkSizeWarningLimit: 800,
 	},
 	server: {
-		// Rooms are the Worker's: run `npx wrangler dev` next to `npm run dev` and ?room= works here too.
-		proxy: { "/room": { target: "ws://127.0.0.1:8787", ws: true } },
+		// Rooms and signaling are the Worker's: run `npx wrangler dev` next to `npm run dev` and ?room=,
+		// ?host and ?join= work here too.
+		proxy: {
+			"/room": { target: "ws://127.0.0.1:8787", ws: true },
+			"/signal": { target: "ws://127.0.0.1:8787", ws: true },
+		},
+	},
+	worker: {
+		// The host's game server runs in a module worker (src/client/host-worker.ts).
+		format: "es",
 	},
 	test: {
 		include: ["tests/**/*.test.ts"],

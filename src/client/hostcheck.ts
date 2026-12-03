@@ -124,7 +124,8 @@ export async function startHostCheck(): Promise<void>
 		const line = addresses.appendChild(document.createElement("p"));
 		line.textContent = `Your public IPv4 address is ${report.publicIPv4}. If the internet (WAN) address on your router's status page `
 			+ "is different, your provider shares one address among several customers (carrier-grade NAT). Then port forwarding and a DMZ "
-			+ "can't help, and players may not be able to reach you.";
+			+ "can't help, and programs that wait for players to connect over TCP can't be reached. Games that punch through with UDP, "
+			+ "as hosting from the browser does, can still work if the router test above passed.";
 	}
 	const ipv6 = addresses.appendChild(document.createElement("p"));
 	ipv6.textContent = report.publicIPv6

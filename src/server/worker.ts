@@ -1,16 +1,20 @@
-// Static files are served by Workers Static Assets; this only handles /room/<code>.
-// Rooms are private: whoever has the code can join. A room is one Durable Object running one
-// GameServer (src/shared/game/server.ts) at 35 tics a second while anyone is connected.
+// Static files are served by Workers Static Assets; this only handles /room/<code> and
+// /signal/<code>. Rooms are private: whoever has the code can join. A room is one Durable Object
+// running one GameServer (src/shared/game/server.ts) at 35 tics a second while anyone is connected.
+// A signal is one Durable Object that introduces players to a game hosted in someone's browser
+// (see src/shared/net/signal.ts); the game itself never goes through it.
 import { DurableObject } from "cloudflare:workers";
 import { loadMap } from "../shared/game/arena";
 import { defaultMap, findMap, loadGameData, mapPath } from "../shared/game/gamedata";
 import { GameServer } from "../shared/game/server";
 import { ClientMessage, RoomRules, ServerMessage } from "../shared/net/protocol";
+import { HostSignal, JoinerSignal, KEEPALIVE, KEEPALIVE_REPLY, ROOM_CODE, ToHost, ToJoiner } from "../shared/net/signal";
 import { TICRATE } from "../shared/sim/weapons";
 
 interface Env
 {
 	ROOMS: DurableObjectNamespace<Room>;
+	SIGNALS: DurableObjectNamespace<Signal>;
 	ASSETS: Fetcher;
 }
 
@@ -21,13 +25,15 @@ const TIC_MS = 1000 / TICRATE;
 export default {
 	async fetch(request, env): Promise<Response>
 	{
-		const match = new URL(request.url).pathname.match(/^\/room\/([A-Za-z0-9]{4,12})$/);
-		if (!match)
+		const [, kind, code] = new URL(request.url).pathname.match(/^\/(room|signal)\/([^/]+)$/) ?? [];
+		if (!kind || !code || !ROOM_CODE.test(code))
 			return new Response("Not found", { status: 404 });
 		if (request.headers.get("Upgrade") !== "websocket")
 			return new Response("Expected a WebSocket", { status: 426 });
 
-		const id = env.ROOMS.idFromName(match[1]!.toUpperCase());
+		if (kind === "signal")
+			return env.SIGNALS.get(env.SIGNALS.idFromName(code.toUpperCase())).fetch(request);
+		const id = env.ROOMS.idFromName(code.toUpperCase());
 		return env.ROOMS.get(id, { locationHint: ROOM_LOCATION }).fetch(request);
 	},
 } satisfies ExportedHandler<Env>;
@@ -181,6 +187,131 @@ export class Room extends DurableObject<Env>
 }
 
 function send(socket: WebSocket, message: ServerMessage): void
+{
+	try
+	{
+		socket.send(JSON.stringify(message));
+	}
+	catch
+	{
+		// Closing; webSocketClose cleans up.
+	}
+}
+
+/**
+ * Introduces players to a game hosted in someone's browser. The host keeps a socket here
+ * (?role=host) for as long as the game runs; each joining player (?role=join) opens one, trades a
+ * WebRTC offer, answer and ICE candidates with the host through it, and closes it once connected.
+ * Sockets are tagged rather than kept in memory, so the object can hibernate between messages and
+ * costs next to nothing while nobody is joining.
+ */
+export class Signal extends DurableObject<Env>
+{
+	constructor(ctx: DurableObjectState, env: Env)
+	{
+		super(ctx, env);
+		// Keepalives are answered without waking the object.
+		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(KEEPALIVE, KEEPALIVE_REPLY));
+	}
+
+	override async fetch(request: Request): Promise<Response>
+	{
+		const role = new URL(request.url).searchParams.get("role");
+		const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
+		const refuse = (message: string) =>
+		{
+			this.ctx.acceptWebSocket(server, ["refused"]);
+			sendSignal(server, { t: "error", message });
+			server.close(4003, message.slice(0, 120));
+			return new Response(null, { status: 101, webSocket: client });
+		};
+		const host = this.ctx.getWebSockets("host")[0];
+		if (role === "host")
+		{
+			if (host)
+				return refuse("Someone is already hosting a game with that code.");
+			this.ctx.acceptWebSocket(server, ["host"]);
+			sendSignal(server, { t: "hosting" });
+		}
+		else
+		{
+			if (!host)
+				return refuse("Nobody is hosting a game with that code right now.");
+			const peer = crypto.randomUUID().slice(0, 8);
+			this.ctx.acceptWebSocket(server, ["join", `peer:${peer}`]);
+			server.serializeAttachment({ peer });
+		}
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	override async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void>
+	{
+		let message: HostSignal | JoinerSignal;
+		try
+		{
+			message = JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data));
+		}
+		catch
+		{
+			return;
+		}
+		if (this.ctx.getTags(socket).includes("host"))
+		{
+			if ((message.t !== "answer" && message.t !== "ice") || !("to" in message) || typeof message.to !== "string")
+				return;
+			const joiner = this.ctx.getWebSockets(`peer:${message.to}`)[0];
+			if (!joiner)
+				return;
+			sendSignal(joiner, message.t === "answer" ? { t: "answer", sdp: String(message.sdp) } : { t: "ice", candidate: message.candidate });
+			return;
+		}
+		const peer = this.peerOf(socket);
+		const host = this.ctx.getWebSockets("host")[0];
+		if (!peer || !host)
+			return;
+		if (message.t === "offer")
+			sendSignal(host, { t: "offer", from: peer, sdp: String(message.sdp) });
+		else if (message.t === "ice")
+			sendSignal(host, { t: "ice", from: peer, candidate: message.candidate });
+	}
+
+	override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void>
+	{
+		this.closed(socket);
+		socket.close(code, reason);
+	}
+
+	override async webSocketError(socket: WebSocket): Promise<void>
+	{
+		this.closed(socket);
+	}
+
+	private closed(socket: WebSocket): void
+	{
+		const tags = this.ctx.getTags(socket);
+		if (tags.includes("host"))
+		{
+			// Players still connecting can't any more.
+			for (const joiner of this.ctx.getWebSockets("join"))
+			{
+				sendSignal(joiner, { t: "error", message: "The host stopped hosting." });
+				joiner.close(4004, "host left");
+			}
+			return;
+		}
+		const peer = this.peerOf(socket);
+		const host = this.ctx.getWebSockets("host")[0];
+		if (peer && host)
+			sendSignal(host, { t: "left", from: peer });
+	}
+
+	private peerOf(socket: WebSocket): string | null
+	{
+		return (socket.deserializeAttachment() as { peer?: string } | null)?.peer ?? null;
+	}
+}
+
+function sendSignal(socket: WebSocket, message: ToHost | ToJoiner): void
 {
 	try
 	{

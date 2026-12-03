@@ -119,6 +119,8 @@ export class Hud
 	private readonly feedLines: { line: KillLine; until: number }[] = [];
 	private readonly messageLines: { text: string; until: number }[] = [];
 	private ratio: number | null = null;
+	/** A line under the scoreboard: a hosted game's join link, or why players can't join. */
+	scoreNote = "";
 	/** What was last drawn, so the DOM is only touched when something changed. */
 	private drawn = new Map<string, string>();
 
@@ -252,7 +254,7 @@ export class Hud
 		}
 
 		this.scores.hidden = scores === null;
-		const scoreKey = JSON.stringify(scores);
+		const scoreKey = JSON.stringify([scores, this.scoreNote]);
 		if (scores && this.drawn.get("scores") !== scoreKey)
 		{
 			this.drawn.set("scores", scoreKey);
@@ -269,6 +271,11 @@ export class Hud
 				element(tr, "td", "").textContent = String(row.deaths);
 			}
 			this.scores.replaceChildren(table);
+			if (this.scoreNote)
+			{
+				const note = element(this.scores, "p", "note");
+				note.textContent = this.scoreNote;
+			}
 		}
 	}
 
