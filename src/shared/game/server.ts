@@ -160,13 +160,31 @@ export class GameServer
 
 	join(name: string, primary: string | null = null): { id: number; welcome: ServerMessage }
 	{
-		const player = this.add(name.trim().slice(0, MAX_NAME) || "Player", false);
+		const player = this.add(this.uniqueName(name.trim().slice(0, MAX_NAME) || "Player"), false);
 		player.primary = primary;
 		const spot = this.spawnSpot(player);
 		player.sim.standBy(spot.x, spot.y, spot.z, spot.yaw);
 		player.spawnYaw = spot.yaw;
 		this.broadcast({ e: "join", p: player.id, name: player.name });
 		return { id: player.id, welcome: { t: "welcome", id: player.id, tick: this.tick, rules: this.rules, seed: player.id } };
+	}
+
+	/**
+	 * The name, or if someone here already has it (ignoring case), the name with the first free
+	 * number after it: "Starscream (1)", then "(2)". The name is cut short to fit the number.
+	 */
+	private uniqueName(name: string): string
+	{
+		const taken = new Set([...this.players.values()].map((p) => p.name.toLowerCase()));
+		if (!taken.has(name.toLowerCase()))
+			return name;
+		for (let n = 1; ; n++)
+		{
+			const suffix = ` (${n})`;
+			const candidate = `${name.slice(0, MAX_NAME - suffix.length).trimEnd()}${suffix}`;
+			if (!taken.has(candidate.toLowerCase()))
+				return candidate;
+		}
 	}
 
 	leave(id: number): void

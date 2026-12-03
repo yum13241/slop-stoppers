@@ -17,6 +17,8 @@ export interface MenuContext
 	maps: { lump: string; title: string }[];
 	/** The map playing now. */
 	currentMap: string;
+	/** The name the game now playing was joined with. */
+	playingAs: string;
 	/** Movement styles (player classes): class name and what to call it. */
 	movementStyles: { name: string; label: string }[];
 	/** The HUD's aspect setting now. */
@@ -45,7 +47,8 @@ export class Menu
 	/** Where Back goes from Settings. */
 	private settingsFrom: Screen = "start";
 
-	constructor(private readonly context: MenuContext, private settings: Settings)
+	/** settings: the game's current settings, read each time so changes made in game (M, H, B) show. */
+	constructor(private readonly context: MenuContext, private readonly settings: () => Settings)
 	{
 		this.root = document.body.appendChild(document.createElement("div"));
 		this.root.id = "menu";
@@ -106,6 +109,9 @@ export class Menu
 	{
 		this.screen = null;
 		this.root.hidden = true;
+		// A box left focused would keep taking the keys meant for the game.
+		if (document.activeElement instanceof HTMLElement && this.root.contains(document.activeElement))
+			document.activeElement.blur();
 	}
 
 	/** Redraws the pause menu (the hosting status changes while it's up). */
@@ -123,14 +129,17 @@ export class Menu
 		const map = this.mapSelect(offline);
 		this.button(offline, "Play offline", () =>
 		{
-			if (map.value.toLowerCase() === this.context.currentMap.toLowerCase())
+			if (map.value.toLowerCase() === this.context.currentMap.toLowerCase() && this.settings().name === this.context.playingAs)
 			{
-				// Already playing it: just go, mouse grabbed (a click is allowed to).
+				// Already playing it as this name: just go, mouse grabbed (a click is allowed to).
 				this.hide();
 				this.onResume();
 			}
 			else
+			{
+				// Another map, or a new name: start fresh, since you joined under the old one.
 				go({ map: map.value });
+			}
 		}, "primary");
 		const online = this.row();
 		this.button(online, "Host a game", () => this.show("host"));
@@ -248,8 +257,7 @@ export class Menu
 		this.heading("Settings");
 		const change = (patch: Partial<Settings>) =>
 		{
-			this.settings = saveSettings({ ...this.settings, ...patch });
-			this.onSettings(this.settings);
+			this.onSettings(saveSettings({ ...this.settings(), ...patch }));
 		};
 		const grid = this.panel.appendChild(document.createElement("div"));
 		grid.className = "settings";
@@ -260,26 +268,26 @@ export class Menu
 			return grid.appendChild(document.createElement("div"));
 		};
 
-		const name = this.input(label("Name"), "Player", this.settings.name);
+		const name = this.input(label("Name"), "Player", this.settings().name);
 		name.maxLength = MAX_NAME_LENGTH;
-		name.addEventListener("change", () => change({ name: name.value }));
+		name.addEventListener("input", () => change({ name: name.value }));
 		label("").textContent = "Your name changes the next time you join a game.";
 
-		this.slider(label("Mouse speed"), 0.1, 5, 0.05, this.settings.sensitivity, (v) => `${v.toFixed(2)}x`, (v) => change({ sensitivity: v }));
-		this.slider(label("Volume"), 0, 1, 0.05, this.settings.volume, (v) => `${Math.round(v * 100)}%`, (v) => change({ volume: v }));
-		this.select(label("Rendering"), RENDER_SCALES.map((scale) => [String(scale), `${scale * 100}% resolution`]), String(this.settings.renderScale),
+		this.slider(label("Mouse speed"), 0.1, 5, 0.05, this.settings().sensitivity, (v) => `${v.toFixed(2)}x`, (v) => change({ sensitivity: v }));
+		this.slider(label("Volume"), 0, 1, 0.05, this.settings().volume, (v) => `${Math.round(v * 100)}%`, (v) => change({ volume: v }));
+		this.select(label("Rendering"), RENDER_SCALES.map((scale) => [String(scale), `${scale * 100}% resolution`]), String(this.settings().renderScale),
 			(v) => change({ renderScale: Number(v) }));
-		this.toggle(label("Antialiasing"), "Smoother edges, slower on weak GPUs (takes a reload)", this.settings.antialias, (v) => change({ antialias: v }));
-		this.toggle(label("Raw mouse"), "No mouse acceleration from the system, where the browser allows it", this.settings.rawMouse, (v) => change({ rawMouse: v }));
+		this.toggle(label("Antialiasing"), "Smoother edges, slower on weak GPUs (takes a reload)", this.settings().antialias, (v) => change({ antialias: v }));
+		this.toggle(label("Raw mouse"), "No mouse acceleration from the system, where the browser allows it", this.settings().rawMouse, (v) => change({ rawMouse: v }));
 		this.select(label("HUD shape"), HUD_ASPECTS.map((aspect) => [aspect, aspect === "full" ? "Whole window" : aspect]), this.context.hudAspect,
 			(v) => { this.context.hudAspect = v; this.onHudAspect(v); });
-		this.select(label("Gun position"), HANDS.map((hand) => [hand, HAND_LABELS[hand]]), this.settings.hand, (v) => change({ hand: v as Hand }));
-		this.select(label("Blood"), (Object.keys(BLOOD_COLORS) as BloodColor[]).map((color) => [color, BLOOD_LABELS[color] ?? color]), this.settings.blood,
+		this.select(label("Gun position"), HANDS.map((hand) => [hand, HAND_LABELS[hand]]), this.settings().hand, (v) => change({ hand: v as Hand }));
+		this.select(label("Blood"), (Object.keys(BLOOD_COLORS) as BloodColor[]).map((color) => [color, BLOOD_LABELS[color] ?? color]), this.settings().blood,
 			(v) => change({ blood: v as BloodColor }));
 		if (this.context.movementStyles.length > 1)
 		{
 			this.select(label("Movement"), this.context.movementStyles.map((style) => [style.name, style.label]),
-				this.settings.movement ?? this.context.movementStyles[0]!.name, (v) => change({ movement: v }));
+				this.settings().movement ?? this.context.movementStyles[0]!.name, (v) => change({ movement: v }));
 		}
 
 		const keyCell = label("Room key");
@@ -297,13 +305,10 @@ export class Menu
 	{
 		const row = this.row();
 		row.appendChild(document.createTextNode("Name "));
-		const name = this.input(row, "Player", this.settings.name);
+		const name = this.input(row, "Player", this.settings().name);
 		name.maxLength = MAX_NAME_LENGTH;
-		name.addEventListener("change", () =>
-		{
-			this.settings = saveSettings({ ...this.settings, name: name.value });
-			this.onSettings(this.settings);
-		});
+		// Saved as it's typed: waiting for the box to lose focus misses a click on a button in some browsers.
+		name.addEventListener("input", () => this.onSettings(saveSettings({ ...this.settings(), name: name.value })));
 	}
 
 	private mapSelect(parent: HTMLElement): HTMLSelectElement

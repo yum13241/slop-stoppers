@@ -216,10 +216,11 @@ export async function startGame(): Promise<void>
 	const menu = new Menu({
 		maps: defs.mapInfo.maps.map((map) => ({ lump: map.lump, title: map.title })),
 		currentMap: arena.name,
+		playingAs: name,
 		movementStyles: defs.playerClasses.map((info) => ({ name: info.name, label: tagOf(defs.classes, info.name) })),
 		hudAspect: aspectSetting,
 		hosting: () => hosting && { link: hosting.joinLink, code: hosting.code, status: hosting.status.text, good: hosting.status.good },
-	}, settings);
+	}, () => settings);
 	menu.onResume = () =>
 	{
 		lockPointer();
@@ -278,6 +279,8 @@ export async function startGame(): Promise<void>
 	hud.hidden = !devHud;
 	let scoreboard: PlayerSnapshot[] = [];
 	let snapshots = new SnapshotReader();
+	/** Whether we've seen what the server named us (it numbers names already taken). */
+	let nameChecked = false;
 
 	const remotes = new RemotePlayers(scene, library, () => myId);
 	/** One object per remote player, so their sounds use their own channels. */
@@ -333,6 +336,7 @@ export async function startGame(): Promise<void>
 				started = false;
 				// A new connection's snapshots start from nothing.
 				snapshots = new SnapshotReader();
+				nameChecked = false;
 				status = connection.label;
 				break;
 			case "snap":
@@ -377,6 +381,12 @@ export async function startGame(): Promise<void>
 			gameEvent(event);
 
 		const mine = snap.players.find((p) => p.id === myId);
+		if (mine && !nameChecked)
+		{
+			nameChecked = true;
+			if (mine.name !== name)
+				notify(`Someone here is already called ${name}, so you're ${mine.name}`, KILLFEED_SECONDS * 2);
+		}
 		if (!started)
 		{
 			// The first snapshot always carries your state.

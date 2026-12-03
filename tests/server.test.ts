@@ -103,6 +103,24 @@ function place(server: GameServer, id: number, x: number, z: number, health = 10
 
 describe("game server", () =>
 {
+	it("numbers a name someone here already has (ignoring case), and frees it when they leave", () =>
+	{
+		const server = new GameServer(game, rangeArena, rules);
+		const first = server.join("Starscream").id;
+		server.join("starscream");
+		server.join("Starscream");
+		const long = server.join("A name that is way too long for the limit").id;
+		server.join("A name that is way too long for the limit");
+		server.step();
+		const names = () => snap(server, first).players.map((p) => p.name);
+		expect(names()).toEqual(["Starscream", "starscream (1)", "Starscream (2)", "A name that is way t", "A name that is w (1)"]);
+		server.leave(first);
+		server.leave(long);
+		server.join("Starscream");
+		server.step();
+		expect(snap(server, server.join("Watcher").id).players.map((p) => p.name)).toContain("Starscream");
+	});
+
 	it("lets you join without a body, and spawns you with your pick on fire or jump", () =>
 	{
 		const server = new GameServer(game, rangeArena, rules);

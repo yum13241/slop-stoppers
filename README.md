@@ -17,7 +17,8 @@ npm run dev      # http://localhost:5173
   antialiasing, raw mouse, HUD shape, gun position, blood color, movement style, room key; saved
   in the browser). Starting a game goes to its URL (the flags below), so a link or a reload lands
   in the same place; opening a URL with `?host`, `?join=`, `?room=`, `?map=` or `?play` skips the
-  start screen. Letting go of the mouse (Esc) in a game opens the pause menu: Resume, Settings,
+  start screen. Names are up to 20 characters; joining a game where someone already has yours
+  (ignoring case) makes you "Name (1)", then "(2)", and the game tells you. Letting go of the mouse (Esc) in a game opens the pause menu: Resume, Settings,
   Leave, and the join link when you're hosting. URL flags like `?scale=` still win over the saved
   settings for that visit.
 - The game itself, offline on the firing range with practice dummies: click to look, WASD, Space jump,

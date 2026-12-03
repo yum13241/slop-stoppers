@@ -26,7 +26,8 @@ export interface Settings
 
 export const RENDER_SCALES = [0.5, 0.75, 1] as const;
 export const HANDS: readonly Hand[] = ["center", "right", "left"];
-export const MAX_NAME_LENGTH = 24;
+/** The server cuts names to this length (MAX_NAME in server.ts). */
+export const MAX_NAME_LENGTH = 20;
 
 const STORAGE_KEY = "slopstoppers.settings";
 
