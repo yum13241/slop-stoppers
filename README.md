@@ -84,9 +84,14 @@ reads the weapon files from `dist/`, so it only sees edits once they're rebuilt.
 also needs workerd's install script, which npm held back: run `npm install-scripts approve workerd`
 (or `npm rebuild workerd`) once.
 
-To put it online: `npx wrangler login` once, then `npm run build && npx wrangler deploy`. The
-Worker is named `slopstoppers`, so it lands at `https://slopstoppers.<your subdomain>.workers.dev`.
-Durable Objects on the free plan need the SQLite kind, which both of ours are.
+It's online at https://slopstoppers.skyloftcrew.workers.dev. Cloudflare's Workers Builds deploys
+every push to `main` of https://github.com/yum13241/slop-stoppers: it runs `npm test && npm run
+build`, then `npx wrangler deploy`, so a failing test stops the deploy. A deploy restarts any
+Cloudflare room in progress; hosted games keep running, and players can join them again once the
+host has reconnected to `/signal` (a few seconds). To deploy by hand from a fork instead:
+`npx wrangler login` once, then `npm run build && npx wrangler deploy`. The Worker is named
+`slopstoppers`, so it lands at `https://slopstoppers.<your subdomain>.workers.dev`. Durable Objects
+on the free plan need the SQLite kind, which both of ours are.
 
 ## Layout
 
