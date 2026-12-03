@@ -40,6 +40,11 @@ export interface StartItem
 	line: number;
 }
 
+/** Weapon.BobStyle's values, UZDoom's: the shape the weapon's bob traces (see the client's bob.ts). */
+export const BOB_STYLE_NAMES = ["Normal", "Inverse", "Alpha", "InverseAlpha", "Smooth", "InverseSmooth"] as const;
+export type BobStyle = Lowercase<typeof BOB_STYLE_NAMES[number]>;
+export const BOB_STYLES = BOB_STYLE_NAMES.map((name) => name.toLowerCase() as BobStyle);
+
 /** UZDoom's weapon slots: keys 1 to 9, and 0. */
 export const WEAPON_SLOT_COUNT = 10;
 
@@ -300,6 +305,16 @@ function compileClass(def: ClassDef, parent: ClassInfo | null, options: CompileO
 	let ownStartItems = false;
 	for (const property of def.properties)
 	{
+		// UZDoom writes the style as a bare word (Weapon.BobStyle InverseSmooth); quotes work too.
+		if (property.name.toLowerCase() === "weapon.bobstyle")
+		{
+			const [only] = property.values;
+			const style = only?.kind === "name" ? only.name : only?.kind === "string" ? only.value : "";
+			if (property.values.length !== 1 || !BOB_STYLES.includes(style.toLowerCase() as BobStyle))
+				throw new DefsError(`Weapon.BobStyle: expected one of ${BOB_STYLE_NAMES.join(", ")}`, def.file, property.line);
+			info.properties.set("weapon.bobstyle", [style.toLowerCase()]);
+			continue;
+		}
 		let values: Value[];
 		try
 		{

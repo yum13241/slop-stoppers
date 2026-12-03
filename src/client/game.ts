@@ -22,6 +22,7 @@ import { TICRATE, WeaponEvent, WeaponUser } from "../shared/sim/weapons";
 import { SoundPlayer } from "./audio";
 import { GameDefs, loadGameDefs, readGameFile } from "./defs-loader";
 import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
+import { Bob } from "./bob";
 import { AmmoView, Hud, hudAspect } from "./hud";
 import { ItemsView } from "./items";
 import { LoadoutMenu, savedPrimary } from "./loadout-menu";
@@ -359,6 +360,7 @@ export async function startGame(): Promise<void>
 		player.pitch = 0;
 		if (me)
 			eyePrevious.copy(eyeCurrent.copy(eyeOf(me)));
+		bob.reset();
 	}
 
 	/** The server tic everyone else is drawn at right now. */
@@ -727,7 +729,9 @@ export async function startGame(): Promise<void>
 	// Positions at the last two tics, so the camera can interpolate between them.
 	const eyeCurrent = new THREE.Vector3(0, 1.6, 8);
 	const eyePrevious = eyeCurrent.clone();
-	const bobState = { phase: 0, amount: 0 };
+	const bob = new Bob();
+	/** Your player class, for its bob properties. */
+	const myClass = () => (me ? defs.playerClasses[me.moveClass] ?? null : null);
 	let accumulator = 0;
 	let last = performance.now();
 	const perf = params.has("perf") ? new PerfGraph(gpuName(renderer), renderer.getContext()) : null;
@@ -794,10 +798,7 @@ export async function startGame(): Promise<void>
 		hitsSeen += hitTargets.size;
 		viewmodel.afterTic(me.weapon);
 
-		const speed = me.mover.onGround ? me.mover.horizontalSpeed : 0;
-		const bobTarget = me.weapon.bob ? Math.min(speed / me.params.maxSpeed, 1) : 0;
-		bobState.amount += (bobTarget - bobState.amount) * (bobTarget < bobState.amount ? 0.45 : 0.2);
-		bobState.phase += speed * TIC * 1.6;
+		bob.tic(me.mover.onGround ? me.mover.horizontalSpeed : 0, me.params.maxSpeed, me.weapon.bob, me.weapon.ready?.info ?? null, myClass());
 	}
 
 	/** Your own weapon's events: shown at once, without waiting for the server. */
@@ -878,6 +879,8 @@ export async function startGame(): Promise<void>
 
 		const zoom = me?.weapon.zoomFactor ?? 1;
 		camera.position.lerpVectors(eyePrevious, eyeCurrent, accumulator / TIC);
+		if (me?.alive)
+			camera.position.y += bob.view(accumulator / TIC, myClass());
 		camera.rotation.set(player.pitch, player.yaw, 0);
 		const targetFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV) / 2) / zoom));
 		camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 18);
@@ -901,8 +904,7 @@ export async function startGame(): Promise<void>
 		{
 			viewmodel.camera.aspect = width / height;
 			viewmodel.camera.updateProjectionMatrix();
-			const bob = { x: Math.cos(bobState.phase) * 0.012 * bobState.amount, y: -Math.abs(Math.sin(bobState.phase)) * 0.014 * bobState.amount };
-			viewmodel.update(me.weapon, accumulator / TIC, dt, bob);
+			viewmodel.update(me.weapon, accumulator / TIC, dt, bob.weapon(accumulator / TIC, me.weapon.ready?.info ?? null));
 			// The gun gets its own depth so it never clips into walls, like every FPS since Quake.
 			renderer.clearDepth();
 			renderer.render(viewmodel.scene, viewmodel.camera);

@@ -16,6 +16,14 @@ class SS_Weapon : Weapon
 		// automatics like the chaingun (700-900), the pistol at 1900, and the sniper last, like the
 		// rocket launcher, because running dry usually happens up close.
 		Weapon.SelectionOrder 3000
+		// Weapon bob: how fast and how far the gun swings as you walk (1 is the default; at BobSpeed 1
+		// it swings side to side every 64 tics, as in Doom), and the shape it traces: Normal, Inverse,
+		// Alpha, InverseAlpha, Smooth or InverseSmooth, UZDoom's.
+		// +WEAPON.DONTBOB holds a gun still.
+		Weapon.BobStyle Normal
+		Weapon.BobSpeed 1
+		Weapon.BobRangeX 1
+		Weapon.BobRangeY 1
 	}
 
 	States

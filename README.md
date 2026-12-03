@@ -218,6 +218,15 @@ show their first `Spawn` frame.)
 - `refire` only counts up for weapons that fire single bullets (it's only used for "first shot is
   exact"), and stops at 255.
 - New: `A_ZoomToggle`, `Weapon.ZoomFactor`, `Weapon.ZoomSpread` (spread multiplier while zoomed).
+- Bob uses UZDoom's properties (`src/client/bob.ts`). It runs on a clock as in Doom, so moving
+  faster makes the swing bigger but never quicker; it grows with your speed on the ground up to
+  your class's top speed and settles in the air. At `Weapon.BobSpeed 1` the gun swings side to side
+  and back every 64 tics and dips every 32, Doom's timing. `Weapon.BobRangeX` and
+  `Weapon.BobRangeY` scale how far (1 is the default), `Weapon.BobStyle` picks UZDoom's shape
+  (`Normal`, `Inverse`, `Alpha`, `InverseAlpha`, `Smooth`, `InverseSmooth`), and `+WEAPON.DONTBOB`
+  holds a gun still. `Player.ViewBob` (0 to 1.5) moves the camera up and down, 8 units either way
+  at 1 and full speed, as in UZDoom; it defaults to 0, off, and unlike UZDoom it doesn't scale the
+  weapon's bob. `Player.ViewBobSpeed` is tics per cycle, as in UZDoom (20; higher is slower).
 - `A_WeaponOffset`, `A_OverlayOffset` and `A_OverlayRotate` are UZDoom's, flags included
   (`WOF_KEEPX`, `WOF_KEEPY`, `WOF_ADD`, `WOF_RELATIVE`). There's only the weapon's layer:
   `PSP_WEAPON` or 0 work, other layers do nothing. `A_OverlayRotate` turns the weapon in the
