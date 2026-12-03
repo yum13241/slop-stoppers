@@ -17,6 +17,46 @@ export interface Connection
 	close(): void;
 }
 
+const ROOM_KEY_STORAGE = "slopstoppers.roomKey";
+
+/**
+ * Opening a Cloudflare room takes the server's ROOM_KEY (see src/server/worker.ts). `?roomkey=KEY`
+ * saves it in this browser and takes it out of the address bar, so it doesn't end up in links
+ * you share; `?roomkey=` with nothing forgets it.
+ */
+export function takeRoomKey(params: URLSearchParams): void
+{
+	if (!params.has("roomkey"))
+		return;
+	const key = params.get("roomkey") ?? "";
+	try
+	{
+		if (key)
+			localStorage.setItem(ROOM_KEY_STORAGE, key);
+		else
+			localStorage.removeItem(ROOM_KEY_STORAGE);
+	}
+	catch
+	{
+		// Storage blocked: nothing to save it in.
+	}
+	params.delete("roomkey");
+	const query = params.toString();
+	history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
+}
+
+function savedRoomKey(): string | null
+{
+	try
+	{
+		return localStorage.getItem(ROOM_KEY_STORAGE);
+	}
+	catch
+	{
+		return null;
+	}
+}
+
 /** A connection that can be refused or lost before the game takes it over: closedReason says why. */
 export interface JoinableConnection extends Connection
 {
@@ -37,7 +77,8 @@ export class SocketConnection implements JoinableConnection
 	{
 		this.label = `room ${room.toUpperCase()}`;
 		const scheme = location.protocol === "https:" ? "wss" : "ws";
-		this.socket = new WebSocket(`${scheme}://${location.host}/room/${encodeURIComponent(room)}`);
+		const key = savedRoomKey();
+		this.socket = new WebSocket(`${scheme}://${location.host}/room/${encodeURIComponent(room)}${key ? `?key=${encodeURIComponent(key)}` : ""}`);
 		let opened = false;
 		this.socket.addEventListener("open", () =>
 		{

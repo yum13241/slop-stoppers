@@ -31,7 +31,7 @@ import { LoadoutMenu, savedPrimary } from "./loadout-menu";
 import { ModelLibrary } from "./models";
 import { PerfGraph } from "./perf";
 import { renderPreviews } from "./previews";
-import { Connection, JoinableConnection, joinRoom, LoopbackConnection, RoomJoin, SocketConnection } from "./net";
+import { Connection, JoinableConnection, joinRoom, LoopbackConnection, RoomJoin, SocketConnection, takeRoomKey } from "./net";
 import { HostedConnection, HostSession, randomCode } from "./p2p";
 import { RemotePlayers } from "./remotes";
 import { Viewmodel } from "./viewmodel";
@@ -97,6 +97,7 @@ export async function startGame(): Promise<void>
 	camera.rotation.order = "YXZ";
 	// Three ways to play with others: a room on Cloudflare (?room=CODE), hosting in this browser
 	// (?host, or ?host=CODE to pick the code), or joining a game someone hosts (?join=CODE).
+	takeRoomKey(params);
 	const room = params.get("room");
 	const join = params.get("join");
 	let hostCode = params.has("host") ? (params.get("host") ?? "").toUpperCase() : null;

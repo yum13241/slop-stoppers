@@ -36,6 +36,9 @@ npm run dev      # http://localhost:5173
   most can't. It also shows the public IPv4 and IPv6 addresses, and the upload a host would need for
   4 to 24 players, measured by running a room of simulated players who all move and shoot.
 - `/?room=CODE&name=You` joins room CODE (4-12 letters or digits); whoever has the code can join.
+  Opening a room (being the first one in) takes the server's room key, so nobody else can run
+  games on its Cloudflare quota: open `/?roomkey=KEY` once and the browser remembers it (and takes
+  it out of the address bar); `/?roomkey=` forgets it. A local `wrangler dev` needs no key.
   The first one in sets the room's rules from their URL: `?map=NAME` (a map listed in
   `mapinfo.txt`; without it, the first one listed there), `?selectempty`, `?autoswitch`, `?dummies`,
   `?inputs=1`, `?suicide` (the kill command works in the room). Everyone who joins later plays the room's map, whatever their own URL says. Offline, `?nodummies` removes the dummies and `?lag=150` fakes a
@@ -92,6 +95,13 @@ host has reconnected to `/signal` (a few seconds). To deploy by hand from a fork
 `npx wrangler login` once, then `npm run build && npx wrangler deploy`. The Worker is named
 `slopstoppers`, so it lands at `https://slopstoppers.<your subdomain>.workers.dev`. Durable Objects
 on the free plan need the SQLite kind, which both of ours are.
+
+Set the room key once with `npx wrangler secret put ROOM_KEY` (or in the dashboard, under the
+Worker's Settings, Variables and Secrets); deploys keep it. Without one, nobody can open a
+Cloudflare room. Hosting in the browser needs no key: the signaling it uses costs next to nothing,
+and it's capped per hosted game (16 players connecting at once, 100 messages each, 32 KiB a
+message) so it can't be used as a general relay. For `wrangler dev` from another machine, put
+`ROOM_KEY=...` in `.dev.vars` (ignored by git).
 
 ## Layout
 

@@ -15,7 +15,33 @@ interface Env
 {
 	ROOMS: DurableObjectNamespace<Room>;
 	SIGNALS: DurableObjectNamespace<Signal>;
+	/**
+	 * Opening a Cloudflare room (the first player in) needs this, as ?key= on the socket's URL, so
+	 * nobody else can run games on the account's quota. Set it with `npx wrangler secret put
+	 * ROOM_KEY`. Unset, nobody can open a room, except on a local `wrangler dev`.
+	 */
+	ROOM_KEY?: string;
 	ASSETS: Fetcher;
+}
+
+/** Signaling messages are SDP offers, answers and ICE candidates: a few kilobytes at most. */
+const MAX_SIGNAL_BYTES = 32 * 1024;
+/** One player connecting needs a few dozen messages; more is someone using it as a relay. */
+const MAX_JOINER_MESSAGES = 100;
+/** Players in the middle of connecting to one hosted game at once. */
+const MAX_JOINING = 16;
+
+/** Whether this request may open a room: the right ROOM_KEY, or a local `wrangler dev`. */
+async function mayOpenRoom(url: URL, env: Env): Promise<boolean>
+{
+	if (url.hostname === "localhost" || url.hostname === "127.0.0.1")
+		return true;
+	const given = url.searchParams.get("key");
+	if (!env.ROOM_KEY || !given)
+		return false;
+	// Hashed first so both sides are the same length, as timingSafeEqual needs.
+	const digest = async (text: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+	return crypto.subtle.timingSafeEqual(await digest(given), await digest(env.ROOM_KEY));
 }
 
 // Most players are in the Western Hemisphere; eastern North America is the fairest middle.
@@ -44,12 +70,13 @@ export class Room extends DurableObject<Env>
 	private timer: ReturnType<typeof setInterval> | null = null;
 	private nextTic = 0;
 
-	override async fetch(_request: Request): Promise<Response>
+	override async fetch(request: Request): Promise<Response>
 	{
 		const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
 		// Hibernation API, but a running game never hibernates: its timer keeps the object awake.
 		// Once everyone has left, the timer stops and an empty room costs nothing.
 		this.ctx.acceptWebSocket(server);
+		server.serializeAttachment({ opener: await mayOpenRoom(new URL(request.url), this.env) });
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -65,11 +92,18 @@ export class Room extends DurableObject<Env>
 			return;
 		}
 
-		const id = (socket.deserializeAttachment() as { id?: number } | null)?.id;
+		const attachment = socket.deserializeAttachment() as { id?: number; opener?: boolean } | null;
+		const id = attachment?.id;
 		if (message.t === "hello")
 		{
 			if (id !== undefined)
 				return;
+			if (!this.game && attachment?.opener !== true)
+			{
+				send(socket, { t: "error", message: "This room isn't open. Only the server's owner can open rooms; anyone can host a game in their browser with ?host." });
+				socket.close(4005, "room not open");
+				return;
+			}
 			// Whoever opens the room picks its rules.
 			let game: GameServer;
 			try
@@ -226,6 +260,8 @@ export class Signal extends DurableObject<Env>
 			return new Response(null, { status: 101, webSocket: client });
 		};
 		const host = this.ctx.getWebSockets("host")[0];
+		if (role !== "host" && this.ctx.getWebSockets("join").length >= MAX_JOINING)
+			return refuse("Too many players are joining this game at once. Try again in a moment.");
 		if (role === "host")
 		{
 			if (host)
@@ -239,13 +275,15 @@ export class Signal extends DurableObject<Env>
 				return refuse("Nobody is hosting a game with that code right now.");
 			const peer = crypto.randomUUID().slice(0, 8);
 			this.ctx.acceptWebSocket(server, ["join", `peer:${peer}`]);
-			server.serializeAttachment({ peer });
+			server.serializeAttachment({ peer, messages: 0 });
 		}
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
 	override async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void>
 	{
+		if ((typeof data === "string" ? data.length : data.byteLength) > MAX_SIGNAL_BYTES)
+			return;
 		let message: HostSignal | JoinerSignal;
 		try
 		{
@@ -269,6 +307,13 @@ export class Signal extends DurableObject<Env>
 		const host = this.ctx.getWebSockets("host")[0];
 		if (!peer || !host)
 			return;
+		const messages = ((socket.deserializeAttachment() as { messages?: number } | null)?.messages ?? 0) + 1;
+		if (messages > MAX_JOINER_MESSAGES)
+		{
+			socket.close(4006, "too many messages");
+			return;
+		}
+		socket.serializeAttachment({ peer, messages });
 		if (message.t === "offer")
 			sendSignal(host, { t: "offer", from: peer, sdp: String(message.sdp) });
 		else if (message.t === "ice")

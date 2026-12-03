@@ -8,3 +8,5 @@ graphics/
 inbox/
 # TrenchBroom's autosaves of maps being edited.
 public/game/maps/autosave/
+# Local secrets for wrangler dev (ROOM_KEY).
+.dev.vars
