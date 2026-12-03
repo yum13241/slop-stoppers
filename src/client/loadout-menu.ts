@@ -79,9 +79,6 @@ export class LoadoutMenu
 				card.type = "button";
 				card.className = "card";
 				card.dataset.weapon = info.name;
-				const number = keys.get(info.name.toLowerCase());
-				card.appendChild(document.createElement("span")).className = "key";
-				card.lastElementChild!.textContent = number === undefined ? "" : String(number);
 				const preview = previews.get(info.name.toLowerCase());
 				if (preview)
 				{
@@ -89,8 +86,16 @@ export class LoadoutMenu
 					image.src = preview;
 					image.alt = "";
 				}
-				card.appendChild(document.createElement("span")).className = "name";
-				card.lastElementChild!.textContent = tagOf(info);
+				// The number key goes beside the name, clear of the picture.
+				const label = card.appendChild(document.createElement("span"));
+				label.className = "label";
+				const number = keys.get(info.name.toLowerCase());
+				if (number !== undefined)
+				{
+					label.appendChild(document.createElement("span")).className = "key";
+					label.lastElementChild!.textContent = String(number);
+				}
+				label.append(tagOf(info));
 				card.addEventListener("click", () => this.choose(info.name));
 				return card;
 			}));

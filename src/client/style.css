@@ -110,7 +110,6 @@ html, body
 
 #loadout .card
 {
-	position: relative;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -146,9 +145,7 @@ html, body
 
 #loadout .key
 {
-	position: absolute;
-	left: 5px;
-	top: 3px;
+	margin-right: 6px;
 	font-family: ui-monospace, monospace;
 	font-size: 12px;
 	color: #b8bec8;
