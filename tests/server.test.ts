@@ -266,7 +266,9 @@ describe("game server", () =>
 		// Right in front of the barrels, so every pellet lands.
 		place(server, targetId!, 0, 7);
 		simOf(server, targetId!).health = 1000;
-		const hits = shooter.tic({ fire: true, viewTick: server.tick }).events.filter((e) => e.e === "hit");
+		// Fire waits one tic before the shot.
+		const hits = [shooter.tic({ fire: true, viewTick: server.tick }), shooter.tic({ fire: true, viewTick: server.tick })]
+			.flatMap((tic) => tic.events).filter((e) => e.e === "hit");
 		expect(hits).toHaveLength(1);
 		const hit = hits[0] as Extract<typeof hits[number], { e: "hit" }>;
 		// Fire shoots both barrels (two A_FireBullets in one tic), which counts as one shot.

@@ -458,14 +458,13 @@ Actor Gun : Base
 		user.select("Gun");
 		run(user, idle, RAISE_TICS + 2);
 		const seen: number[][] = [];
-		for (const input of [firing, idle, idle, idle])
+		for (const input of [firing, idle, idle, idle, idle])
 		{
 			user.tick(input);
 			seen.push([user.psprite.roll, user.psprite.x, user.psprite.y]);
 		}
-		// Pressing fire enters Fire and runs its first tic, so 30 + 5 shows first. The PSP_FLASH
-		// rotation does nothing; WOF_KEEPY keeps y.
-		expect(seen).toEqual([[35, 0, 32], [35, 0, 32], [35, 4, 40], [35, 6, 40]]);
+		// One frame per tic. The PSP_FLASH rotation does nothing; WOF_KEEPY keeps y.
+		expect(seen).toEqual([[30, 0, 32], [35, 0, 32], [35, 0, 32], [35, 4, 40], [35, 6, 40]]);
 		// Then the base class's ResolveState finds the child's Ready.
 		user.tick(idle);
 		expect(user.psprite.frame).toBe("B");
@@ -502,7 +501,7 @@ class Gun : Weapon
 		user.select("Gun");
 		run(user, idle, RAISE_TICS + 2);
 		const poses: number[][] = [];
-		for (const input of [firing, idle, idle, idle])
+		for (const input of [firing, idle, idle, idle, idle])
 		{
 			user.tick(input);
 			const { x, y, z, pitch, yaw, roll } = user.psprite;
@@ -510,10 +509,52 @@ class Gun : Weapon
 		}
 		expect(poses).toEqual([
 			[1, 40, 2, 3, 4, 5],
+			[1, 40, 2, 3, 4, 5],
 			[1, 40, -2, 3, 4, 15],
 			[0, 32, 0, 16, 0, 0],
 			[0, 32, 0, 0, 0, 0],
 		]);
+	});
+
+	it("gives every frame its full tics, the first one of Fire too, as UZDoom does", () =>
+	{
+		const source = `
+Actor Gun : Weapon
+{
+	States
+	{
+		Select:
+			GUN A 1 A_Raise
+			Wait
+		Ready:
+			GUN A 3 A_WeaponReady
+			Loop
+		Fire:
+			GUN B 1 A_FireBullets(0, 0, 1, 5)
+			GUN C 1
+			GUN C 0 A_ReFire
+			Goto Ready
+	}
+}
+`;
+		const { classes: guns } = compileClasses(parseDecorate(source, "gun.txt").flatMap((item) => (item.type === "class" ? [item.def] : [])), {
+			knownActions: KNOWN_WEAPON_ACTIONS,
+			constants: WEAPON_CONSTANTS,
+		});
+		const user = new WeaponUser(new SimRandom(1), guns);
+		user.give("Gun");
+		user.select("Gun");
+		run(user, idle, RAISE_TICS + 2);
+		// A_WeaponReady's permission lasts the whole 3-tic Ready frame, so fire is taken on any of them.
+		run(user, idle, 1);
+		const shots: number[] = [];
+		for (let tic = 0; tic < 12; tic++)
+		{
+			if (hitscans(run(user, firing, 1)).length > 0)
+				shots.push(tic);
+		}
+		// Held, it shoots on the first tic and every 2 tics after (1 + 1 + 0).
+		expect(shots).toEqual([0, 2, 4, 6, 8, 10]);
 	});
 
 	it("jumps a number of states forward, DECORATE's way", () =>
@@ -547,13 +588,13 @@ Actor Gun : Weapon
 		user.select("Gun");
 		run(user, idle, RAISE_TICS + 2);
 		const frames: string[] = [];
-		for (const input of [firing, idle, idle, idle])
+		for (const input of [firing, idle, idle, idle, idle])
 		{
 			user.tick(input);
 			frames.push(user.psprite.frame);
 		}
 		// B jumps straight past C to D, D's false condition stays, and a 0 jump goes nowhere.
-		expect(frames).toEqual(["D", "E", "E", "A"]);
+		expect(frames).toEqual(["D", "D", "E", "E", "A"]);
 	});
 
 	it("fires the FAMAS's three-round burst through its A_FireRound", () =>
@@ -704,7 +745,8 @@ describe("sounds", () =>
 	it("plays the IZH43's shot, then its reload: open, a shell per barrel, close", () =>
 	{
 		const user = armed("SS_IZH43");
-		const played = sounds(run(user, firing, 1));
+		// Fire waits one tic (IZH43 A 1) before the shot.
+		const played = sounds(run(user, firing, 2));
 		expect(played).toEqual([{ type: "sound", name: "weapons/izh43/fire", channel: 1, flags: 8192, volume: 1, attenuation: 1, pitch: 0.92 }]);
 		const reload = sounds(run(user, idle, 60));
 		expect(reload.map((e) => e.name)).toEqual(["weapons/izh43/open", "weapons/izh43/load", "weapons/izh43/load", "weapons/izh43/close"]);

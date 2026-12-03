@@ -31,6 +31,7 @@ export type StateItem =
 		bright: boolean;
 		fast: boolean;
 		slow: boolean;
+		/** Read so UZDoom files load. Not used: a first frame's actions always run on spawn here. */
 		noDelay: boolean;
 		canRaise: boolean;
 		offset: [Expr, Expr] | null;

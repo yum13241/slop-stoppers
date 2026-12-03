@@ -1,6 +1,7 @@
 // The first-person weapon state machine, shared by client prediction and the server.
-// It follows UZDoom's psprite rules closely (A_WeaponReady sets what's allowed, the next tic
-// acts on it; A_Raise/A_Lower move the weapon between WEAPONBOTTOM and WEAPONTOP), plus our
+// It follows UZDoom's psprite rules closely (each tic the frames advance first, then fire and
+// switching are checked against what A_WeaponReady allowed in the current frame; A_Raise/A_Lower
+// move the weapon between WEAPONBOTTOM and WEAPONTOP), plus our
 // additions: a switch window that stays open until Ready, RRWM-style clips and reloading, and zoom spread.
 import { ActionSignature, ClassInfo, CompiledState, FunctionInfo, STOP, findState, isDescendant } from "../defs/compile";
 import { ActionCall } from "../defs/decorate";
@@ -283,7 +284,7 @@ export class WeaponUser
 
 	refire = 0;
 	zoomFactor = 1;
-	/** True only on tics where A_WeaponReady ran without WRF_NOBOB, like UZDoom: no bobbing while firing. */
+	/** Whether the current frame called A_WeaponReady without WRF_NOBOB, as in UZDoom: no bobbing while firing. */
 	bob = false;
 	/** Tics simulated so far; the client uses it to time model animations exactly. */
 	tics = 0;
@@ -306,7 +307,7 @@ export class WeaponUser
 	 */
 	autoSwitch = false;
 
-	/** What A_WeaponReady allowed during the last tic; acted on at the start of the next one. */
+	/** What A_WeaponReady allowed in the current frame; cleared on entering any other frame, as in UZDoom. */
 	private readyFlags: number | null = null;
 	private switchWindow = false;
 	private firingAlt = false;
@@ -426,10 +427,11 @@ export class WeaponUser
 		this.previousInput = this.input;
 		this.input = input;
 		this.tics++;
-		this.bob = false;
 		this.trackReloadSequence();
-		this.checkReady();
+		// UZDoom's order (TickPSprites, then CheckWeaponChange and CheckWeaponFire): a state
+		// entered by firing or switching keeps its full duration for the next tic.
 		this.advance();
+		this.checkReady();
 	}
 
 	property(name: string, index = 0): Value | undefined
@@ -440,7 +442,6 @@ export class WeaponUser
 	private checkReady(): void
 	{
 		const flags = this.readyFlags;
-		this.readyFlags = null;
 		if (!this.ready)
 			return;
 
@@ -799,6 +800,9 @@ export class WeaponUser
 	setState(index: number): void
 	{
 		const sprite = this.psprite;
+		// A_WeaponReady sets these again if the new frame calls it.
+		this.readyFlags = null;
+		this.bob = false;
 		// Zero-tic chains are normal; an endless one is a bug in the weapon file, not a hang.
 		for (let guard = 0; guard < 1000; guard++)
 		{

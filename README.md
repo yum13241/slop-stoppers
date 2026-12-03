@@ -177,7 +177,19 @@ map range "Firing Range"   // maps/range.map, and the title players see
 
 ## DECORATE dialect
 
-It reads like UZDoom's DECORATE, with these differences:
+It reads like UZDoom's DECORATE, with these differences.
+
+What carries over from Doom and UZDoom is what weapon and actor files are written around: tic
+lengths, how states flow (`Goto`, `Loop`, `A_ReFire`, jumps), spread and damage math, armor, and
+item rules, so a weapon pasted from a UZDoom mod times and hits the same. Engine quirks that only
+make people add a keyword or a workaround to get the obvious behavior are not copied. For example,
+an actor's first frame will run its action functions when the actor spawns, with or without
+`NoDelay`, which is accepted and changes nothing. (Map actors don't run their states yet; they
+show their first `Spawn` frame.)
+
+- Each tic, the weapon's frames advance first, then fire and weapon switching are checked, in
+  UZDoom's order. Every frame lasts its full tics, the first frame of `Fire` included, and what
+  `A_WeaponReady` allows lasts for the whole frame that called it.
 
 - A class is written one of two ways:
   - `class SS_AWM : SS_Weapon`, ZScript's header. The parent is required: with none, UZDoom makes
