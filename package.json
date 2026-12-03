@@ -6,6 +6,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
+		"dev:all": "node tools/dev-all.mjs",
 		"build": "vite build",
 		"test": "vitest run",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p src/server",

@@ -10,6 +10,7 @@ MODELDEF dialect, so balancing means editing text files, not code.
 npm install
 npm run assets   # converts graphics/ and sounds/ into public/game (already done; needs unzip, ImageMagick, ffmpeg)
 npm run dev      # http://localhost:5173
+npm run dev:all  # the same, plus the Worker for rooms and hosting (see below)
 ```
 
 - `/` opens the start screen over the offline range: your name, Play offline (with a map), Host a
@@ -91,7 +92,8 @@ armor's share, as the server does. Other distances and targets:
 
 Rooms and hosting need the Worker (hosting only to introduce players). `npm run worker:dev` serves
 everything from the last build on :8787. To work on the client with hot reload instead, run
-`npm run worker:watch` and `npx wrangler dev` next to `npm run dev`: Vite passes `/room` and
+`npm run dev:all`: it runs `npm run worker:watch`, `npx wrangler dev` and `npm run dev` in one
+terminal, each line labeled with where it came from, and Ctrl+C stops all three. Vite passes `/room` and
 `/signal` through to the Worker, so `?room=`, `?host` and `?join=` work on :5173 too. The room
 reads the weapon files from `dist/`, so it only sees edits once they're rebuilt. `wrangler dev`
 also needs workerd's install script, which npm held back: run `npm install-scripts approve workerd`
