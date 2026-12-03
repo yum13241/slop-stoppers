@@ -19,6 +19,8 @@ import { GameEvent, NetInput, PlayerSnapshot, PredictedState, RoomRules, ServerM
 import { FullSnapshot, SnapshotReader } from "../shared/net/snapshots";
 import { DEFAULT_WALL_SHADE, WallShade } from "../shared/defs/mapinfo";
 import { fakeContrast } from "./fake-contrast";
+import { Menu } from "./menu";
+import { currentSettings, HANDS, saveSettings } from "./settings";
 import { ROOM_CODE } from "../shared/net/signal";
 import { UNITS_PER_METER } from "../shared/sim/movement";
 import { VisibleFace, visibleFaces } from "../shared/world/csg";
@@ -27,7 +29,7 @@ import { SoundPlayer } from "./audio";
 import { GameDefs, loadGameDefs, readGameFile } from "./defs-loader";
 import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
 import { Bob } from "./bob";
-import { AmmoView, Hud, hudAspect } from "./hud";
+import { AmmoView, Hud, hudAspect, saveHudAspect } from "./hud";
 import { ItemsView } from "./items";
 import { LoadoutMenu, savedPrimary } from "./loadout-menu";
 import { ModelLibrary } from "./models";
@@ -79,11 +81,11 @@ export async function startGame(): Promise<void>
 	hurtOverlay.id = "hurt";
 
 	const params = new URLSearchParams(location.search);
-	const renderScale = Number(params.get("scale") ?? 1);
+	let settings = currentSettings(params);
 	// Antialiasing is opt-in: at 1080p it was the difference between smooth and stuttering on a UHD 630
 	// in Firefox, and the target machines are weaker than that.
-	const renderer = new THREE.WebGLRenderer({ canvas, antialias: params.get("aa") === "1", powerPreference: "high-performance" });
-	renderer.setPixelRatio(Math.min(devicePixelRatio, 1) * renderScale);
+	const renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.antialias, powerPreference: "high-performance" });
+	renderer.setPixelRatio(Math.min(devicePixelRatio, 1) * settings.renderScale);
 	renderer.autoClear = false;
 	renderer.info.autoReset = false;
 
@@ -111,7 +113,7 @@ export async function startGame(): Promise<void>
 		history.replaceState(null, "", `?${params.toString()}`);
 	}
 	const online = room !== null || join !== null || hostCode !== null;
-	const name = params.get("name") ?? "Player";
+	const name = settings.name;
 	const requestedMap = params.get("map");
 	// Only count when you open the room or host (or play offline). Offline you get the dummies to shoot at.
 	const requestedRules: RoomRules = {
@@ -139,6 +141,7 @@ export async function startGame(): Promise<void>
 
 	const library = new ModelLibrary();
 	const viewmodel = new Viewmodel(defs, library);
+	viewmodel.hand = settings.hand;
 	viewmodel.preload(startingWeapons(defs));
 	/** The map's items, numbered as the server numbers them. */
 	const placeItems = () =>
@@ -166,11 +169,10 @@ export async function startGame(): Promise<void>
 		void renderPreviews(renderer, library, defs, [...guns.values()]).then((made) => { previews = made; });
 	};
 	makePreviews();
-	const sounds = new SoundPlayer(Number(params.get("volume") ?? 0.5));
+	const sounds = new SoundPlayer(settings.volume);
 	void sounds.setSounds(defs.sounds);
 
-	const bloodParam = params.get("blood");
-	const effects = new Effects(scene, arena.world, bloodParam && bloodParam in BLOOD_COLORS ? (bloodParam as BloodColor) : "red");
+	const effects = new Effects(scene, arena.world, settings.blood);
 	/** Inputs per message, from the room's rules. */
 	let inputBatch = 2;
 	/** Whether the room lets the kill command (K) work. */
@@ -209,8 +211,42 @@ export async function startGame(): Promise<void>
 	let queueLow = 1;
 	let clockRate = 1;
 	let latestTick = 0;
-	const aspectSetting = hudAspect(params);
+	let aspectSetting = hudAspect(params);
 	const playHud = new Hud(aspectSetting);
+	const menu = new Menu({
+		maps: defs.mapInfo.maps.map((map) => ({ lump: map.lump, title: map.title })),
+		currentMap: arena.name,
+		movementStyles: defs.playerClasses.map((info) => ({ name: info.name, label: tagOf(defs.classes, info.name) })),
+		hudAspect: aspectSetting,
+		hosting: () => hosting && { link: hosting.joinLink, code: hosting.code, status: hosting.status.text, good: hosting.status.good },
+	}, settings);
+	menu.onResume = () =>
+	{
+		lockPointer();
+		copyJoinLink();
+	};
+	menu.onSettings = (changed) =>
+	{
+		settings = changed;
+		sounds.setVolume(settings.volume);
+		renderer.setPixelRatio(Math.min(devicePixelRatio, 1) * settings.renderScale);
+		effects.bloodColor = settings.blood;
+		viewmodel.hand = settings.hand;
+		const style = defs.playerClasses.findIndex((info) => info.name.toLowerCase() === settings.movement?.toLowerCase());
+		if (style >= 0)
+			moveClass = style;
+	};
+	menu.onHudAspect = (aspect) =>
+	{
+		aspectSetting = aspect;
+		saveHudAspect(aspect);
+		playHud.setAspect(aspect);
+	};
+	// Opened without a game to go to (no ?host, ?join, ?room or ?map): the start screen, over the
+	// offline range.
+	if (!online && !params.has("map") && !params.has("play"))
+		menu.show("start");
+
 	/** A line in the message area (top left), for a few seconds. */
 	const notify = (text: string, seconds = KILLFEED_SECONDS) => playHud.message(text, performance.now() / 1000 + seconds);
 	if (hosting)
@@ -220,7 +256,11 @@ export async function startGame(): Promise<void>
 			playHud.scoreNote = hosting.status.good ? `Hosting: players join at ${hosting.joinLink} (code ${hosting.code})` : hosting.status.text;
 			notify(hosting.status.good ? `Hosting. Players join at ${hosting.joinLink} (click to copy it; Tab shows it again)` : hosting.status.text, 20);
 		};
-		hosting.onStatus = showStatus;
+		hosting.onStatus = () =>
+		{
+			showStatus();
+			menu.refresh();
+		};
 		showStatus();
 	}
 	// The developer overlay (network numbers, movement, keys): F3, remembered.
@@ -501,12 +541,16 @@ export async function startGame(): Promise<void>
 	// A click can be shorter than a tic (28 ms); remember it until the sim has seen it once.
 	const pressed = { fire: false, alt: false, zoom: false, reload: false };
 	const player = { yaw: 0, pitch: 0 };
-	let moveClass = 0;
+	// The saved movement style, by class name; MAPINFO's first if it's gone.
+	let moveClass = Math.max(0, defs.playerClasses.findIndex((info) => info.name.toLowerCase() === settings.movement?.toLowerCase()));
 	let selectRequest: string | undefined;
 	let showScores = false;
 
 	addEventListener("keydown", (e) =>
 	{
+		// Typing in a menu isn't playing.
+		if (menu.visible || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)
+			return;
 		keys.add(e.code);
 		// The keys by position, so they're the number row (or pad) on any keyboard layout.
 		const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
@@ -561,15 +605,23 @@ export async function startGame(): Promise<void>
 			e.preventDefault();
 			void reloadDefs();
 		}
+		// The quick keys change the saved settings too, so the menu and the next visit agree.
 		if (e.code === "KeyM" && me)
+		{
 			moveClass = (moveClass + 1) % me.moveParams.length;
+			settings = saveSettings({ ...settings, movement: defs.playerClasses[moveClass]?.name ?? null });
+		}
 		if (e.code === "KeyB")
 		{
 			const colors = Object.keys(BLOOD_COLORS) as BloodColor[];
 			effects.bloodColor = colors[(colors.indexOf(effects.bloodColor) + 1) % colors.length]!;
+			settings = saveSettings({ ...settings, blood: effects.bloodColor });
 		}
 		if (e.code === "KeyH")
-			viewmodel.hand = viewmodel.hand === "center" ? "right" : viewmodel.hand === "right" ? "left" : "center";
+		{
+			viewmodel.hand = HANDS[(HANDS.indexOf(viewmodel.hand) + 1) % HANDS.length]!;
+			settings = saveSettings({ ...settings, hand: viewmodel.hand });
+		}
 	});
 	addEventListener("keyup", (e) =>
 	{
@@ -600,7 +652,7 @@ export async function startGame(): Promise<void>
 
 	function lockPointer(): void
 	{
-		if (params.get("rawmouse") === "0")
+		if (!settings.rawMouse)
 		{
 			canvas.requestPointerLock();
 			return;
@@ -645,7 +697,13 @@ export async function startGame(): Promise<void>
 	document.addEventListener("pointerlockchange", () =>
 	{
 		if (document.pointerLockElement === canvas)
+		{
+			menu.hide();
 			return;
+		}
+		// Let go of the mouse in a game: pause menu (unless the start screen is up).
+		if (!menu.starting)
+			menu.show("pause");
 		buttons.fire = buttons.alt = buttons.zoom = buttons.reload = false;
 		pressed.fire = pressed.alt = pressed.zoom = pressed.reload = false;
 		keys.clear();
@@ -693,7 +751,7 @@ export async function startGame(): Promise<void>
 		mouse.x = mouse.y = mouse.events = 0;
 		if (x === 0 && y === 0)
 			return;
-		const sensitivity = 0.0022 / (me?.weapon.zoomFactor ?? 1);
+		const sensitivity = 0.0022 * settings.sensitivity / (me?.weapon.zoomFactor ?? 1);
 		player.yaw -= x * sensitivity;
 		player.pitch = THREE.MathUtils.clamp(player.pitch - y * sensitivity, -1.5, 1.5);
 	}
@@ -997,7 +1055,8 @@ export async function startGame(): Promise<void>
 			showScores ? [...scoreboard].sort((a, b) => b.frags - a.frags || a.deaths - b.deaths)
 				.map((p) => ({ name: p.name, frags: p.frags, deaths: p.deaths, you: p.id === myId, lagging: p.lagging })) : null,
 		);
-		if (me && started && !me.alive)
+		// Not under a menu: the start screen is for choosing what to play, the pause menu for pausing.
+		if (me && started && !me.alive && !menu.visible)
 			showLoadout(me);
 		else if (loadout.visible)
 			loadout.hide();
@@ -1026,7 +1085,7 @@ export async function startGame(): Promise<void>
 		const lines = [
 			`net     ${status}${room ? `   room ${room}   ping ${ping.toFixed(0)} ms` : ""}   corrections ${corrections}   hits ${hitsConfirmed}/${hitsSeen}`,
 			`clock   tick ${latestTick}   others ${Math.round(interpolation * TIC * 1000)} ms back   your buffer ${serverQueue}   clock ${((clockRate - 1) * 100).toFixed(1)}%`,
-			`render  ${fps.toFixed(0)} fps   ${renderer.info.render.calls} draw calls   ${(renderer.info.render.triangles / 1000).toFixed(1)}k triangles   scale ${renderScale}   hud ${aspectSetting}`,
+			`render  ${fps.toFixed(0)} fps   ${renderer.info.render.calls} draw calls   ${(renderer.info.render.triangles / 1000).toFixed(1)}k triangles   scale ${settings.renderScale}   hud ${aspectSetting}`,
 			`map     ${arena.name}   ${arena.world.brushes.length} brushes   ${itemsView.items.length} items   ${arena.spawns.length} spawns`,
 		];
 		if (!sim || !started)

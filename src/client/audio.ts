@@ -47,6 +47,11 @@ export class SoundPlayer
 	private readonly voices: Voice[] = [];
 	private readonly warned = new Set<string>();
 
+	setVolume(volume: number): void
+	{
+		this.master.gain.value = volume;
+	}
+
 	constructor(volume: number)
 	{
 		this.master = this.context.createGain();

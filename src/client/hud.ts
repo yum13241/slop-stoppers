@@ -83,6 +83,19 @@ export function hudAspect(params: URLSearchParams): string
 	return "full";
 }
 
+/** Saves the aspect setting (one of HUD_ASPECTS, or any "w:h"). */
+export function saveHudAspect(aspect: string): void
+{
+	try
+	{
+		localStorage.setItem(STORAGE_KEY, aspect);
+	}
+	catch
+	{
+		// No storage: it still counts for this visit.
+	}
+}
+
 /** Width over height, null for the whole window, undefined if it isn't a setting. */
 function parseAspect(text: string): number | null | undefined
 {

@@ -28,7 +28,15 @@ export function takeRoomKey(params: URLSearchParams): void
 {
 	if (!params.has("roomkey"))
 		return;
-	const key = params.get("roomkey") ?? "";
+	saveRoomKey(params.get("roomkey") ?? "");
+	params.delete("roomkey");
+	const query = params.toString();
+	history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
+}
+
+/** Saves the room key in this browser, or forgets it (an empty key). */
+export function saveRoomKey(key: string): void
+{
 	try
 	{
 		if (key)
@@ -40,12 +48,9 @@ export function takeRoomKey(params: URLSearchParams): void
 	{
 		// Storage blocked: nothing to save it in.
 	}
-	params.delete("roomkey");
-	const query = params.toString();
-	history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
 }
 
-function savedRoomKey(): string | null
+export function savedRoomKey(): string | null
 {
 	try
 	{

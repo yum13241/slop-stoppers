@@ -12,9 +12,18 @@ npm run assets   # converts graphics/ and sounds/ into public/game (already done
 npm run dev      # http://localhost:5173
 ```
 
-- `/` is the firing range, offline, with practice dummies: click to look, WASD, Space jump,
+- `/` opens the start screen over the offline range: your name, Play offline (with a map), Host a
+  game, Join a game, Cloudflare room, and Settings (name, mouse speed, volume, resolution,
+  antialiasing, raw mouse, HUD shape, gun position, blood color, movement style, room key; saved
+  in the browser). Starting a game goes to its URL (the flags below), so a link or a reload lands
+  in the same place; opening a URL with `?host`, `?join=`, `?room=`, `?map=` or `?play` skips the
+  start screen. Letting go of the mouse (Esc) in a game opens the pause menu: Resume, Settings,
+  Leave, and the join link when you're hosting. URL flags like `?scale=` still win over the saved
+  settings for that visit.
+- The game itself, offline on the firing range with practice dummies: click to look, WASD, Space jump,
   **M cycles movement styles**, LMB fire, RMB alt-fire (or zoom), Z zoom, R reload, the number keys
-  (weapon slots, as in UZDoom) or the wheel to switch weapons, Tab scores, H hand, B blood color, **F5 reloads the weapon files and models**
+  (weapon slots, as in UZDoom) or the wheel to switch weapons, Tab scores, H hand, B blood color (M, H
+  and B change the saved settings too), **F5 reloads the weapon files and models**
   after you edit them. You join without a body: pick a primary in the loadout menu (its number
   keys, the wheel or a click), then OK (which also grabs the mouse), or fire or jump once the
   mouse is grabbed. The menu comes back each time you die. K is the kill command: you die and
