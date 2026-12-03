@@ -1,4 +1,5 @@
-import { join, relative, sep } from "node:path";
+import { rm } from "node:fs/promises";
+import { join, relative, resolve, sep } from "node:path";
 import { runnerImport, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
@@ -47,8 +48,29 @@ function actorsFgdPlugin(): Plugin
 	};
 }
 
+/**
+ * Leaves editor autosaves (public/game/maps/autosave, from TrenchBroom) out of the build: Vite
+ * copies everything in public/, and they're only backups of maps being edited.
+ */
+function skipAutosavesPlugin(): Plugin
+{
+	let outDir = "dist";
+	return {
+		name: "skip-autosaves",
+		apply: "build",
+		configResolved(config)
+		{
+			outDir = resolve(config.root, config.build.outDir);
+		},
+		async closeBundle()
+		{
+			await rm(join(outDir, "game/maps/autosave"), { recursive: true, force: true });
+		},
+	};
+}
+
 export default defineConfig({
-	plugins: [actorsFgdPlugin()],
+	plugins: [actorsFgdPlugin(), skipAutosavesPlugin()],
 	build: {
 		// Conservative syntax, so older browsers on low-end machines still run it.
 		target: "es2020",

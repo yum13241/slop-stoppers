@@ -6,3 +6,5 @@ graphics/
 /sounds/
 # Symlinks to local reference material.
 inbox/
+# TrenchBroom's autosaves of maps being edited.
+public/game/maps/autosave/
