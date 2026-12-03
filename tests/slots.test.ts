@@ -9,6 +9,7 @@ import { loadGameData, makeGameData } from "../src/shared/game/gamedata";
 import { PlayerSim } from "../src/shared/game/player";
 import { GameServer } from "../src/shared/game/server";
 import { cycleWeapon, pickWeapon, weaponSlots } from "../src/shared/game/slots";
+import { joinSpawned } from "./spawn";
 import { KNOWN_WEAPON_ACTIONS, WEAPON_CONSTANTS } from "../src/shared/sim/weapons";
 
 const rangeArena = loadMap(readFileSync(join(__dirname, "fixtures/game/maps/range.map"), "utf8"), "range");
@@ -168,19 +169,19 @@ describe("game data", () =>
 	{
 		const { classes } = compile(source.replace('Player.StartItem "Shells", 80', ""));
 		const game = makeGameData(classes, parseMapInfo("", "mapinfo.txt"));
-		const sim = new PlayerSim(game, { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null }, 1);
+		const sim = new PlayerSim(game, { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null, suicide: false }, 1);
 		sim.spawn(0, 0, 0, 0);
 		// No shells, so the shotgun (listed first) can't be picked.
 		expect(sim.weapon.ready?.info.name).toBe("Pistol");
 
 		const full = makeGameData(compile(source).classes, parseMapInfo("", "mapinfo.txt"));
-		const armed = new PlayerSim(full, { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null }, 1);
+		const armed = new PlayerSim(full, { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null, suicide: false }, 1);
 		armed.spawn(0, 0, 0, 0);
 		expect(armed.weapon.ready?.info.name).toBe("Shotgun");
 		expect(armed.weapon.ammo.get("shells")).toBe(50);
 	});
 
-	it("loads a whole game: HybridMove first, the guns on keys 1 to 7, spawning with the 1911", async () =>
+	it("loads a whole game: HybridMove first, the guns on keys 1 to 7, spawning with the first primary out", async () =>
 	{
 		const root = join(__dirname, "fixtures/game");
 		const game = await loadGameData(async (path) => readFileSync(join(root, path), "utf8"));
@@ -188,10 +189,10 @@ describe("game data", () =>
 		expect(game.playerClasses[0]!.name).toBe("SS_PlayerHybrid");
 		const slots = weaponSlots(game.classes, game.playerClasses[0]!);
 		expect(slots.slice(1, 8)).toEqual([["SS_1911"], ["SS_AKM"], ["SS_IZH43"], ["SS_MP40"], ["SS_FAMAS"], ["SS_SKS"], ["SS_AWM"]]);
-		const server = new GameServer(game, rangeArena, { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null });
-		server.join("Tester");
+		const server = new GameServer(game, rangeArena, { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null, suicide: false });
+		joinSpawned(server, "Tester");
 		const player = (server as unknown as { players: Map<number, { sim: PlayerSim }> }).players.get(1)!.sim;
-		expect(player.weapon.ready?.info.name).toBe("SS_1911");
+		expect(player.weapon.ready?.info.name).toBe("SS_AKM");
 		expect(player.weapon.weapons.size).toBe(7);
 		expect(player.weapon.ammo.get("ss_shells")).toBe(40);
 	});

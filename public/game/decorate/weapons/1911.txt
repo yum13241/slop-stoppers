@@ -18,6 +18,10 @@ class SS_1911 : SS_Weapon
 
 	States
 	{
+		Spawn:
+			1911Pickup A -1
+			Stop
+
 		Select:
 			1911 A 1 A_Raise
 			Wait

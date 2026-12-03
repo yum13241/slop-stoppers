@@ -6,6 +6,7 @@ class SS_FAMAS : SS_Weapon
 		Weapon.SelectionOrder 900
 		Weapon.SlotNumber 5
 		Weapon.AmmoType "SS_RifleRounds"
+		Weapon.AmmoGive 180
 		Weapon.AmmoUse 1
 		Weapon.Falloff 25, 70, 0.5
 	}
@@ -19,6 +20,10 @@ class SS_FAMAS : SS_Weapon
 
 	States
 	{
+		Spawn:
+			FAMASPickup A -1
+			Stop
+
 		Select:
 			FAMAS A 1 A_Raise
 			Wait

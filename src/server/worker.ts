@@ -78,7 +78,7 @@ export class Room extends DurableObject<Env>
 				socket.close(4001, "room failed to start");
 				return;
 			}
-			const joined = game.join(String(message.name ?? ""));
+			const joined = game.join(String(message.name ?? ""), typeof message.primary === "string" ? message.primary : null);
 			socket.serializeAttachment({ id: joined.id });
 			send(socket, joined.welcome);
 			this.startTicking();
@@ -139,7 +139,7 @@ export class Room extends DurableObject<Env>
 		const entry = (typeof rules?.map === "string" ? findMap(game, rules.map) : undefined) ?? defaultMap(game);
 		const arena = loadMap(await read(mapPath(entry.lump)), entry.lump);
 		return new GameServer(game, arena, {
-			selectEmpty: rules?.selectEmpty === true, autoSwitch: rules?.autoSwitch === true, dummies: rules?.dummies === true,
+			selectEmpty: rules?.selectEmpty === true, autoSwitch: rules?.autoSwitch === true, dummies: rules?.dummies === true, suicide: rules?.suicide === true,
 			inputBatch: rules?.inputBatch === 1 ? 1 : 2, map: entry.lump,
 		});
 	}

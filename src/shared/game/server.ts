@@ -64,11 +64,15 @@ const MAX_REWIND = 12;
 /**
  * Dead players respawn when they press fire or jump, as in Doom's deathmatch, but not for the
  * first second (GZDoom's rule), so the shot you were firing as you died doesn't respawn you.
+ * Joining works the same way: you wait at a spawn spot, without a body, until you press fire or
+ * jump, so there's time to pick a loadout first.
  */
 const RESPAWN_DELAY = 35;
 /** Dummies have nobody to press anything, so they get up on their own. */
 const DUMMY_RESPAWN_TICS = 88;
 const MAX_NAME = 20;
+/** Longer than any class name; a loadout pick past this can't be one. */
+const MAX_CLASS_NAME = 64;
 
 interface ServerPlayer
 {
@@ -83,6 +87,8 @@ interface ServerPlayer
 	dummy: boolean;
 	/** Dummies: when they get up. Players: the earliest they can respawn. */
 	respawnAt: number;
+	/** The primary picked for the next life (a class name; checked at spawn, see loadout.ts). */
+	primary: string | null;
 	/** Fire and jump in the last input, so a respawn needs a fresh press, not one held since dying. */
 	held: { fire: boolean; jump: boolean };
 	spawnYaw: number;
@@ -134,7 +140,7 @@ export class GameServer
 		{
 			const dummy = this.add(`Dummy ${spot.model.toUpperCase()}`, true);
 			dummy.home = { x: spot.x, y: spot.y, z: spot.z };
-			dummy.sim.spawn(spot.x, spot.y, spot.z, 0);
+			this.respawn(dummy);
 		}
 	}
 
@@ -143,10 +149,13 @@ export class GameServer
 		return [...this.players.values()].filter((p) => !p.dummy).length;
 	}
 
-	join(name: string): { id: number; welcome: ServerMessage }
+	join(name: string, primary: string | null = null): { id: number; welcome: ServerMessage }
 	{
 		const player = this.add(name.trim().slice(0, MAX_NAME) || "Player", false);
-		this.respawn(player);
+		player.primary = primary;
+		const spot = this.spawnSpot(player);
+		player.sim.standBy(spot.x, spot.y, spot.z, spot.yaw);
+		player.spawnYaw = spot.yaw;
 		this.broadcast({ e: "join", p: player.id, name: player.name });
 		return { id: player.id, welcome: { t: "welcome", id: player.id, tick: this.tick, rules: this.rules, seed: player.id } };
 	}
@@ -186,6 +195,20 @@ export class GameServer
 				return [];
 			case "ping":
 				return [{ t: "pong", time: message.time }];
+			case "kill":
+				// The kill command: only where the room allows it (offline always does).
+				if (this.rules.suicide && player.sim.alive)
+					this.kill(player, player, null);
+				return [];
+			case "spawn":
+				// The loadout menu's OK button: the same as a fresh fire or jump press.
+				if (!player.sim.alive && !player.dummy && this.tick >= player.respawnAt)
+					this.respawn(player);
+				return [];
+			case "loadout":
+				// Only a name, and not a long one; spawn checks it against what the class offers.
+				player.primary = typeof message.primary === "string" ? message.primary.slice(0, MAX_CLASS_NAME) : null;
+				return [];
 			default:
 				return [];
 		}
@@ -258,7 +281,7 @@ export class GameServer
 		const sim = new PlayerSim(this.game, this.rules, id);
 		const player: ServerPlayer = {
 			id, name, sim, health: sim.maxHealth, armor: { amount: 0, savePercent: 0 }, frags: 0, deaths: 0, life: 0, dummy,
-			respawnAt: 0, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], runs: [], views: [], lastArrival: 0, budget: INPUT_BUDGET, outbox: [], home: null,
+			respawnAt: 0, primary: null, held: { fire: false, jump: false }, spawnYaw: 0, lastSeq: -1, lastQueued: -1, queue: [], queueLengths: [], arrivals: [], runs: [], views: [], lastArrival: 0, budget: INPUT_BUDGET, outbox: [], home: null,
 		};
 		this.players.set(id, player);
 		return player;
@@ -271,10 +294,17 @@ export class GameServer
 		player.life++;
 		if (player.home)
 		{
-			player.sim.spawn(player.home.x, player.home.y, player.home.z, 0);
+			player.sim.spawn(player.home.x, player.home.y, player.home.z, 0, player.primary);
 			return;
 		}
-		// The spot farthest from everyone alive, so nobody spawns into a fight.
+		const spot = this.spawnSpot(player);
+		player.sim.spawn(spot.x, spot.y, spot.z, spot.yaw, player.primary);
+		player.spawnYaw = spot.yaw;
+	}
+
+	/** The spawn spot farthest from everyone alive, so nobody spawns into a fight. */
+	private spawnSpot(player: ServerPlayer): { x: number; y: number; z: number; yaw: number }
+	{
 		const others = [...this.players.values()].filter((p) => p !== player && p.sim.alive && !p.dummy);
 		let best = this.arena.spawns[0]!;
 		let bestDistance = -1;
@@ -287,8 +317,7 @@ export class GameServer
 				bestDistance = nearest;
 			}
 		}
-		player.sim.spawn(best.x, best.y, best.z, best.yaw);
-		player.spawnYaw = best.yaw;
+		return best;
 	}
 
 	private runInput(player: ServerPlayer, input: NetInput): void
@@ -315,6 +344,8 @@ export class GameServer
 		{
 			if (pressed && this.tick >= player.respawnAt)
 				this.respawn(player);
+			else
+				player.sim.step(clean, this.arena.world);
 			return;
 		}
 		const shots: HitscanEvent[] = [];
@@ -399,13 +430,16 @@ export class GameServer
 		}
 	}
 
-	private kill(victim: ServerPlayer, killer: ServerPlayer, weapon: string): void
+	private kill(victim: ServerPlayer, killer: ServerPlayer, weapon: string | null): void
 	{
 		victim.health = 0;
 		victim.sim.alive = false;
 		victim.deaths++;
 		victim.respawnAt = this.tick + (victim.dummy ? DUMMY_RESPAWN_TICS : RESPAWN_DELAY);
-		if (killer !== victim)
+		// As in Doom's deathmatch, killing yourself costs a frag.
+		if (killer === victim)
+			killer.frags--;
+		else
 			killer.frags++;
 		this.broadcast({ e: "kill", killer: killer.id, victim: victim.id, weapon });
 	}

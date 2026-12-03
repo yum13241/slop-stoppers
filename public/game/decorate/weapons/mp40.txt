@@ -6,6 +6,7 @@ class SS_MP40 : SS_Weapon
 		Weapon.SelectionOrder 800
 		Weapon.SlotNumber 4
 		Weapon.AmmoType "SS_SMGRounds"
+		Weapon.AmmoGive 240
 		Weapon.AmmoUse 1
 		Weapon.Falloff 10, 30, 0.35
 	}
@@ -19,6 +20,10 @@ class SS_MP40 : SS_Weapon
 
 	States
 	{
+		Spawn:
+			MP40Pickup A -1
+			Stop
+
 		Select:
 			MP40 A 1 A_Raise
 			Wait

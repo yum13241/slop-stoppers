@@ -6,6 +6,7 @@ class SS_SKS : SS_Weapon
 		Weapon.SelectionOrder 1300
 		Weapon.SlotNumber 6
 		Weapon.AmmoType "SS_SKSRounds"
+		Weapon.AmmoGive 50
 		Weapon.AmmoUse 1
 		Weapon.ZoomFactor 1.6
 		Weapon.ZoomSpread 0.0
@@ -21,6 +22,10 @@ class SS_SKS : SS_Weapon
 
 	States
 	{
+		Spawn:
+			SKSPickup A -1
+			Stop
+
 		Select:
 			SKS A 1 A_Raise
 			Wait

@@ -6,11 +6,12 @@ import { GameData, loadGameData } from "../src/shared/game/gamedata";
 import { PlayerSim, predictionMatches, sanitizeInput } from "../src/shared/game/player";
 import { GameServer } from "../src/shared/game/server";
 import { NetInput, PredictedState, ServerMessage } from "../src/shared/net/protocol";
+import { joinSpawned } from "./spawn";
 
 const rangeArena = loadMap(readFileSync(join(__dirname, "fixtures/game/maps/range.map"), "utf8"), "range");
 
 let game: GameData;
-const rules = { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null };
+const rules = { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null, suicide: false };
 
 beforeAll(async () =>
 {
@@ -32,7 +33,7 @@ const simOf = (server: GameServer, id: number) => (server as unknown as Internal
 function room(...names: string[]): { server: GameServer; ids: number[] }
 {
 	const server = new GameServer(game, rangeArena, rules);
-	const ids = names.map((name) => server.join(name).id);
+	const ids = names.map((name) => joinSpawned(server, name));
 	return { server, ids };
 }
 
@@ -60,6 +61,16 @@ class Client
 			this.tic();
 		return this;
 	}
+
+	/** Switches to a weapon and idles until it's up. */
+	holding(weapon: string): this
+	{
+		this.tic({ select: weapon });
+		for (let i = 0; i < 30; i++)
+			this.tic();
+		expect(simOf(this.server, this.id).sim.weapon.ready?.info.name).toBe(weapon);
+		return this;
+	}
 }
 
 /**
@@ -79,6 +90,85 @@ function place(server: GameServer, id: number, x: number, z: number, health = 10
 
 describe("game server", () =>
 {
+	it("lets you join without a body, and spawns you with your pick on fire or jump", () =>
+	{
+		const server = new GameServer(game, rangeArena, rules);
+		const { id } = server.join("Late", "SS_SKS");
+		const waiting = snap(server, id);
+		expect(waiting.you.alive).toBe(false);
+		expect(waiting.players.find((p) => p.id === id)!.life).toBe(0);
+		// Not a timer: waiting is fine.
+		const client = new Client(server, id);
+		for (let i = 0; i < 100; i++)
+			expect(client.tic().you.alive).toBe(false);
+		// No respawn delay before the first life.
+		const spawned = client.tic({ fire: true });
+		expect(spawned.you.alive).toBe(true);
+		expect(spawned.players.find((p) => p.id === id)!.life).toBe(1);
+		expect(spawned.you.weapon.ready ?? spawned.you.weapon.pending).toBe("SS_SKS");
+	});
+
+	it("stands the dummies up at the start, drawn like any player who has spawned", () =>
+	{
+		const server = new GameServer(game, rangeArena, { ...rules, dummies: true });
+		const { id } = server.join("Watcher");
+		const dummies = snap(server, id).players.filter((p) => p.dummy);
+		expect(dummies.length).toBeGreaterThan(0);
+		expect(dummies.every((p) => p.alive && p.life === 1)).toBe(true);
+	});
+
+	it("spawns you on OK like a fresh press, but not before the respawn delay", () =>
+	{
+		const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
+		const shooter = new Client(server, shooterId!).ready();
+		const target = new Client(server, targetId!);
+		place(server, targetId!, 0, 2, 10);
+		shooter.tic({ fire: true, viewTick: server.tick });
+		expect(snap(server, targetId!).you.alive).toBe(false);
+		server.receive(targetId!, { t: "spawn" });
+		expect(target.tic().you.alive).toBe(false);
+		for (let i = 0; i < 40; i++)
+			target.tic();
+		server.receive(targetId!, { t: "spawn" });
+		expect(target.tic().you.alive).toBe(true);
+	});
+
+	it("runs the kill command only where the room allows it, and it costs a frag", () =>
+	{
+		const { server, ids: [id] } = room("Quitter");
+		server.receive(id!, { t: "kill" });
+		expect(snap(server, id!).you.alive).toBe(true);
+
+		const allowed = new GameServer(game, rangeArena, { ...rules, suicide: true });
+		const quitter = joinSpawned(allowed, "Quitter");
+		allowed.receive(quitter, { t: "kill" });
+		allowed.step();
+		const after = snap(allowed, quitter);
+		expect(after.you.alive).toBe(false);
+		expect(after.players.find((p) => p.id === quitter)).toMatchObject({ frags: -1, deaths: 1 });
+		expect(after.events).toContainEqual({ e: "kill", killer: quitter, victim: quitter, weapon: null });
+	});
+
+	it("lets a player killed in mid-air fall to the floor", () =>
+	{
+		const server = new GameServer(game, rangeArena, { ...rules, suicide: true });
+		const id = joinSpawned(server, "Jumper");
+		const client = new Client(server, id);
+		client.tic();
+		client.tic({ jump: true });
+		for (let i = 0; i < 5; i++)
+			client.tic();
+		const before = client.tic().you.mover;
+		expect(before.onGround).toBe(false);
+		server.receive(id, { t: "kill" });
+		let after = client.tic();
+		for (let i = 0; i < 70; i++)
+			after = client.tic();
+		expect(after.you.alive).toBe(false);
+		expect(after.you.mover.onGround).toBe(true);
+		expect(after.you.mover.position.y).toBeLessThan(before.position.y);
+	});
+
 	it("runs a client's inputs exactly as the client predicted them", () =>
 	{
 		const { server, ids: [id] } = room("A");
@@ -151,7 +241,7 @@ describe("game server", () =>
 	it("traces shots against where the shooter saw the target", () =>
 	{
 		const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
-		const shooter = new Client(server, shooterId!).ready();
+		const shooter = new Client(server, shooterId!).ready().holding("SS_1911");
 		// The shooter is at the first spawn (0, 8), facing -Z. Stand the target in front of it, on a
 		// snapshot tic, then move it away.
 		place(server, targetId!, 0, 0);
@@ -172,10 +262,7 @@ describe("game server", () =>
 	it("adds up one shot's pellets on a target, and says how many of them hit", () =>
 	{
 		const { server, ids: [shooterId, targetId] } = room("Shooter", "Target");
-		const shooter = new Client(server, shooterId!).ready();
-		shooter.tic({ select: "SS_IZH43" });
-		for (let i = 0; i < 30; i++)
-			shooter.tic();
+		const shooter = new Client(server, shooterId!).ready().holding("SS_IZH43");
 		// Right in front of the barrels, so every pellet lands.
 		place(server, targetId!, 0, 7);
 		simOf(server, targetId!).health = 1000;

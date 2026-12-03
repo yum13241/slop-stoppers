@@ -1,11 +1,13 @@
 // One player's simulation: movement plus weapons, stepped one input at a time. The server runs it
 // for everyone; each client runs it for itself to predict, so both must take exactly the same steps.
+import { ClassInfo } from "../defs/compile";
 import { NetInput, PredictedState, RoomRules } from "../net/protocol";
 import { moveParams, MoveParams, PlayerMover } from "../sim/movement";
 import { World } from "../world/world";
 import { SimRandom } from "../sim/random";
 import { WEAPON_BOTTOM, WeaponEvent, WeaponUser } from "../sim/weapons";
 import { GameData } from "./gamedata";
+import { choosePrimary, giveWithAmmo, loadoutPrimaries } from "./loadout";
 import { weaponSlots, WeaponSlots } from "./slots";
 
 /** GZDoom's default Player.MaxHealth. */
@@ -48,6 +50,20 @@ export class PlayerSim
 	}
 
 	private readonly slotCache = new Map<number, WeaponSlots>();
+	private readonly primaryCache = new Map<number, ClassInfo[]>();
+
+	/** The guns the player class you're playing offers as a primary (see loadout.ts). */
+	get primaries(): ClassInfo[]
+	{
+		let primaries = this.primaryCache.get(this.moveClass);
+		if (!primaries)
+		{
+			const player = this.game.playerClasses[this.moveClass] ?? this.game.playerClasses[0];
+			primaries = player ? loadoutPrimaries(this.game, player) : [];
+			this.primaryCache.set(this.moveClass, primaries);
+		}
+		return primaries;
+	}
 
 	/** The weapon slots of the player class you're playing (Player.WeaponSlot can differ per class). */
 	get slots(): WeaponSlots
@@ -62,10 +78,11 @@ export class PlayerSim
 	}
 
 	/**
-	 * A fresh life: your player class's start items, standing still at the spot. Keeps the gun you
-	 * had out if you still have it; otherwise you hold the first start weapon that has ammo.
+	 * A fresh life: your player class's start items plus the primary you picked (or its first, see
+	 * loadout.ts), standing still at the spot. You hold the primary; with none, the gun you had out
+	 * if you still have it, otherwise the first start weapon that has ammo.
 	 */
-	spawn(x: number, y: number, z: number, yaw: number): void
+	spawn(x: number, y: number, z: number, yaw: number, primary: string | null = null): void
 	{
 		const previous = this.weapon.ready?.info.name;
 		this.weapon.load({
@@ -86,7 +103,11 @@ export class PlayerSim
 			else if (info?.root === "ammo")
 				this.weapon.giveAmmo(info.name, item.amount);
 		}
-		const ready = previous && this.weapon.weapons.has(previous.toLowerCase()) ? previous
+		const chosen = choosePrimary(this.primaries, primary);
+		if (chosen)
+			giveWithAmmo(this.weapon, chosen);
+		const ready = chosen && this.weapon.canSelect(chosen.name) ? chosen.name
+			: previous && this.weapon.weapons.has(previous.toLowerCase()) ? previous
 			: weapons.find((name) => this.weapon.canSelect(name)) ?? weapons[0];
 		if (ready)
 			this.weapon.select(ready);
@@ -98,13 +119,26 @@ export class PlayerSim
 		this.heldFromSpawn = { fire: true, jump: true };
 	}
 
+	/** Before your first life: standing at a spawn spot, with no body and nothing in hand. */
+	standBy(x: number, y: number, z: number, yaw: number): void
+	{
+		this.mover.load({ position: { x, y, z }, velocity: { x: 0, y: 0, z: 0 }, onGround: true, jumpLatched: false, lastWish: false });
+		this.yaw = yaw;
+		this.pitch = 0;
+		this.alive = false;
+	}
+
 	/** One tic. Returns what the weapons did (shots, sounds); the caller decides what they hit. */
 	step(input: NetInput, world: World): WeaponEvent[]
 	{
 		this.yaw = input.yaw;
 		this.pitch = input.pitch;
+		// The dead still fall and slide to a stop, as Doom's corpses do; they just can't do anything.
 		if (!this.alive)
+		{
+			this.mover.tick({ forward: 0, side: 0, jump: false, yaw: input.yaw }, world);
 			return [];
+		}
 		if (input.moveClass !== this.moveClass && this.moveParams[input.moveClass])
 		{
 			this.moveClass = input.moveClass;

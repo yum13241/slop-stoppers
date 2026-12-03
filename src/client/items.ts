@@ -4,6 +4,7 @@
 // An item class with no model shows as a magenta wire box of its Radius and Height, so a mapper
 // can still see where it is.
 import * as THREE from "three";
+import { ClassInfo } from "../shared/defs/compile";
 import { frameKey, ModelDef } from "../shared/defs/modeldef";
 import { itemSize, MapItem } from "../shared/game/items";
 import { GameDefs, materialOverrides, modelUrl } from "./defs-loader";
@@ -29,7 +30,7 @@ export class ItemsView
 			this.group.add(root);
 			this.roots.push(root);
 
-			const found = spawnModel(defs, item);
+			const found = spawnModel(defs, item.info);
 			if (!found)
 			{
 				const { radius, height } = itemSize(item.info);
@@ -73,16 +74,16 @@ export class ItemsView
 }
 
 /** The Model block and model for the first frame of the class's Spawn state, if MODELDEF has one. */
-function spawnModel(defs: GameDefs, item: MapItem): { def: ModelDef; index: number } | null
+export function spawnModel(defs: GameDefs, info: ClassInfo): { def: ModelDef; index: number } | null
 {
-	const spawn = item.info.labels.get("spawn");
-	const state = spawn === undefined || spawn < 0 ? undefined : item.info.states[spawn];
+	const spawn = info.labels.get("spawn");
+	const state = spawn === undefined || spawn < 0 ? undefined : info.states[spawn];
 	if (!state)
 		return null;
 	const key = frameKey(state.sprite, state.frame);
 	for (const def of defs.models)
 	{
-		if (def.className.toLowerCase() !== item.info.name.toLowerCase())
+		if (def.className.toLowerCase() !== info.name.toLowerCase())
 			continue;
 		const binding = def.frames.get(key);
 		if (binding && binding.modelIndex >= 0 && def.models.has(binding.modelIndex))

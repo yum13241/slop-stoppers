@@ -94,6 +94,8 @@ export class RemotePlayers
 			if (!remote.model)
 				continue;
 			remote.model.root.position.copy(remote.position);
+			// Not spawned yet: there's nobody there.
+			remote.model.root.visible = now.life > 0;
 			// The characters face +Z; yaw 0 looks down -Z.
 			remote.model.root.rotation.y = lerpAngle(from.yaw, now.yaw, blend) + Math.PI;
 			this.animate(remote, now.alive ? (now.speed > 0.5 ? "walk" : "idle") : "die");

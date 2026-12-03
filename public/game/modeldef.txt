@@ -134,6 +134,72 @@ Model SS_SKS
 	Frame SKSFire A 0 "FireWBullet" 17 Speed 4
 }
 
+// The guns as pickups (their Spawn frames): the same models, real size, lying on their side. The
+// loadout menu shows these too.
+
+Model SS_1911
+{
+	Path "models/weapons"
+	Model 0 "1911.glb"
+	RollOffset 90
+	Offset 0 0.035 0
+	Frame 1911Pickup A 0 ""
+}
+
+Model SS_AKM
+{
+	Path "models/weapons"
+	Model 0 "akm.glb"
+	RollOffset 90
+	Offset 0 0.035 0
+	Frame AKMPickup A 0 ""
+}
+
+Model SS_IZH43
+{
+	Path "models/weapons"
+	Model 0 "izh43.glb"
+	RollOffset 90
+	Offset 0 0.035 0
+	Frame IZH43Pickup A 0 ""
+}
+
+Model SS_MP40
+{
+	Path "models/weapons"
+	Model 0 "mp40.glb"
+	RollOffset 90
+	Offset 0 0.035 0
+	Frame MP40Pickup A 0 ""
+}
+
+Model SS_FAMAS
+{
+	Path "models/weapons"
+	Model 0 "famas.glb"
+	RollOffset 90
+	Offset 0 0.035 0
+	Frame FAMASPickup A 0 ""
+}
+
+Model SS_SKS
+{
+	Path "models/weapons"
+	Model 0 "sks.glb"
+	RollOffset 90
+	Offset 0 0.035 0
+	Frame SKSPickup A 0 ""
+}
+
+Model SS_AWM
+{
+	Path "models/weapons"
+	Model 0 "awm.glb"
+	RollOffset 90
+	Offset 0 0.035 0
+	Frame AWMPickup A 0 ""
+}
+
 // Items, until they get models of their own: Kenney's crates, tinted through their one material
 // ("colormap", a texture the color multiplies). Offsets are meters from the item's bottom center.
 

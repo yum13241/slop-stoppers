@@ -15,11 +15,14 @@ npm run dev      # http://localhost:5173
 - `/` is the firing range, offline, with practice dummies: click to look, WASD, Space jump,
   **M cycles movement styles**, LMB fire, RMB alt-fire (or zoom), Z zoom, R reload, the number keys
   (weapon slots, as in GZDoom) or the wheel to switch weapons, Tab scores, H hand, B blood color, **F5 reloads the weapon files and models**
-  after you edit them.
+  after you edit them. You join without a body: pick a primary in the loadout menu (its number
+  keys, the wheel or a click), then OK (which also grabs the mouse), or fire or jump once the
+  mouse is grabbed. The menu comes back each time you die. K is the kill command: you die and
+  lose a frag, as in Doom.
 - `/?room=CODE&name=You` joins room CODE (4-12 letters or digits); whoever has the code can join.
   The first one in sets the room's rules from their URL: `?map=NAME` (a map listed in
   `mapinfo.txt`; without it, the first one listed there), `?selectempty`, `?autoswitch`, `?dummies`,
-  `?inputs=1`. Everyone who joins later plays the room's map, whatever their own URL says. Offline, `?nodummies` removes the dummies and `?lag=150` fakes a
+  `?inputs=1`, `?suicide` (the kill command works in the room). Everyone who joins later plays the room's map, whatever their own URL says. Offline, `?nodummies` removes the dummies and `?lag=150` fakes a
   150 ms round trip.
 - `/?gallery` shows every converted model side by side, for checking new assets.
 - `?scale=0.5` renders at half resolution, for weak GPUs.
@@ -131,6 +134,23 @@ Items work like GZDoom's, which work like Doom's:
   `ROTATING` in the Model block spins it. With no model, a magenta wire box shows where it is.
   For now they're Kenney's crates tinted through MODELDEF's `Material "colormap" Color`.
 
+## Loadouts
+
+Each life is your player class's start items (the sidearm and its ammo) plus a primary you pick:
+
+- The primaries on offer are the guns in the class's weapon slots with `Weapon.Slot Primary`, in
+  slot order. A class's `Player.WeaponSlot` lines can narrow them down.
+- The primary comes as if picked up: its clip loaded, plus `Weapon.AmmoGive` rounds of its
+  `Weapon.AmmoType` and `Weapon.AmmoGive2` of its `Weapon.AmmoType2` (GZDoom's pickup amounts),
+  up to each ammo's `Inventory.MaxAmount`. You spawn holding it.
+- You join without a body, at a spawn spot, and spawn when you click OK or press fire or jump (no
+  wait the first time; after a death, the usual second). Until then other players don't see you.
+- While you're waiting to spawn, a menu shows each primary with its pickup model (the MODELDEF model for the
+  first frame of its `Spawn` state, drawn upright from its right side), its Tag and its number key.
+  The pick is saved in the browser and sent to the room; it counts from your next life. A pick the
+  class doesn't offer gets its first primary.
+- A class that offers no primaries plays as before: start items only, and no menu.
+
 ## MAPINFO dialect
 
 `public/game/mapinfo.txt` is GZDoom's MAPINFO in the new (ZMAPINFO) format, with what the game uses so far:
@@ -227,8 +247,8 @@ It reads like GZDoom's DECORATE, with these differences:
 - GZDoom actions we haven't implemented load as warnings, not errors.
 - `Player.StartItem "Class", amount` works like GZDoom's: what a player spawns with, the amount
   defaulting to 1. A weapon comes with a full clip but no reserve, so list its ammo too. A class
-  with any start items of its own replaces its parent's whole list. You spawn holding the first
-  weapon listed that has ammo. Only weapons and ammo can be start items for now (others warn), and
+  with any start items of its own replaces its parent's whole list. You spawn holding your primary
+  (see Loadouts), or with none, the first weapon listed that has ammo. Only weapons and ammo can be start items for now (others warn), and
   a name that isn't an inventory class is a load error.
 - Weapon slots are GZDoom's: `Player.WeaponSlot 3, "SS_IZH43", "SS_Other"` fills a slot for a
   player class (a child keeps its parent's slots and changes only the ones it sets), then every
@@ -236,7 +256,7 @@ It reads like GZDoom's DECORATE, with these differences:
   (lower first; the listed weapons sit between 0 and 1, and the default puts a weapon after them).
   A slot key picks the last weapon in the slot first and steps backward on each press; the wheel
   goes through slots 0 to 9 in order. `Weapon.Slot Primary`/`Sidearm` is something else: it marks
-  which of endless FFA's two ammo pools a weapon belongs to, and nothing reads it yet.
+  the guns a loadout offers as a primary (see Loadouts).
 
 ## Reloading
 

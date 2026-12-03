@@ -12,6 +12,7 @@ import { absorb, mapItems, pickUp, Taker } from "../src/shared/game/items";
 import { PlayerSim } from "../src/shared/game/player";
 import { GameServer } from "../src/shared/game/server";
 import { NetInput, ServerMessage } from "../src/shared/net/protocol";
+import { joinSpawned } from "./spawn";
 import { SimRandom } from "../src/shared/sim/random";
 import { KNOWN_WEAPON_ACTIONS, WEAPON_CONSTANTS, WeaponUser } from "../src/shared/sim/weapons";
 
@@ -145,7 +146,7 @@ describe("pickup rules", () =>
 describe("items in a room", () =>
 {
 	let game: GameData;
-	const rules = { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null };
+	const rules = { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null, suicide: false };
 	// A floor, a spawn, and items 2 m ahead (-Z) and 4 m ahead. Quake axes: y is our -z.
 	const MAP = `{
 "classname" "worldspawn"
@@ -178,7 +179,7 @@ describe("items in a room", () =>
 			expect(thing.y).toBeCloseTo(0, 2);
 		const server = new GameServer(game, arena, rules);
 		expect(server.items.map((i) => i.info.name)).toEqual(["SS_ArmorLight", "SS_HealthLarge"]);
-		const { id } = server.join("Runner");
+		const id = joinSpawned(server, "Runner");
 		type Snap = Extract<ServerMessage, { t: "snap" }>;
 		let seq = 0;
 		const tic = (extra: Partial<NetInput> = {}): Snap =>
@@ -234,7 +235,7 @@ describe("player classes", () =>
 	it("spawn with Player.MaxHealth", () =>
 	{
 		const own = compileClasses(parseDecorate("Actor Tank : PlayerPawn { Player.MaxHealth 150 }", "p.txt").flatMap((i) => (i.type === "class" ? [i.def] : []))).classes;
-		const sim = new PlayerSim(makeGameData(own, parseMapInfo("", "m.txt")), { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null }, 1);
+		const sim = new PlayerSim(makeGameData(own, parseMapInfo("", "m.txt")), { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null, suicide: false }, 1);
 		expect(sim.maxHealth).toBe(150);
 	});
 });

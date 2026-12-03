@@ -6,6 +6,7 @@ class SS_AWM : SS_Weapon
 		Weapon.SelectionOrder 2500
 		Weapon.SlotNumber 7
 		Weapon.AmmoType "SS_BoltRounds"
+		Weapon.AmmoGive 25
 		Weapon.AmmoUse 1
 		Weapon.ClipCapacity 1
 		Weapon.ReloadMode RM_FULLAUTO
@@ -28,6 +29,10 @@ class SS_AWM : SS_Weapon
 
 	States
 	{
+		Spawn:
+			AWMPickup A -1
+			Stop
+
 		Select:
 			AWM A 1 A_Raise
 			Wait

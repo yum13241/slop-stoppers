@@ -11,6 +11,7 @@ import { ClassInfo } from "../shared/defs/compile";
 import { Arena, hidesFaces, isHidden, isLiquid, loadMap, RANGE_MATERIALS } from "../shared/game/arena";
 import { defaultMap, findMap, GameData, mapPath, startingWeapons } from "../shared/game/gamedata";
 import { mapItems } from "../shared/game/items";
+import { loadoutPrimaries } from "../shared/game/loadout";
 import { PlayerSim, predictionMatches, sanitizeInput } from "../shared/game/player";
 import { cycleWeapon as nextWeapon, pickWeapon } from "../shared/game/slots";
 import { traceBullets } from "../shared/game/trace";
@@ -22,8 +23,10 @@ import { SoundPlayer } from "./audio";
 import { GameDefs, loadGameDefs, readGameFile } from "./defs-loader";
 import { BLOOD_COLORS, BloodColor, Effects } from "./effects";
 import { ItemsView } from "./items";
+import { LoadoutMenu, savedPrimary } from "./loadout-menu";
 import { ModelLibrary } from "./models";
 import { PerfGraph } from "./perf";
+import { renderPreviews } from "./previews";
 import { Connection, joinRoom, LoopbackConnection, RoomJoin } from "./net";
 import { RemotePlayers } from "./remotes";
 import { Viewmodel } from "./viewmodel";
@@ -54,6 +57,8 @@ const WHEEL_NOTCH = 120;
 const DEAD_VIEW_HEIGHT = 6 / UNITS_PER_METER;
 /** Doom's P_DeathThink: a dead player's view turns toward the killer 5 degrees a tic. */
 const DEATH_TURN = 5 * Math.PI / 180;
+/** UZDoom's DeathThink: a dead player's pitch levels out 3 degrees a tic (Doom had no pitch). */
+const DEATH_LEVEL = 3 * Math.PI / 180;
 /** The server's RESPAWN_DELAY: when the HUD starts saying how to respawn. */
 const RESPAWN_PROMPT_TICS = 35;
 
@@ -95,9 +100,11 @@ export async function startGame(): Promise<void>
 		dummies: room ? params.has("dummies") : !params.has("nodummies"),
 		inputBatch: params.get("inputs") === "1" ? 1 : 2,
 		map: requestedMap,
+		// The kill command: always offline, and in a room only if whoever opens it says so.
+		suicide: room ? params.has("suicide") : true,
 	};
 	// A room plays the map whoever opened it asked for, so join first, then load the map it says.
-	const [loadedDefs, joining] = await Promise.all([loadGameDefs(), room ? joinRoom(room, { t: "hello", name, rules: requestedRules }) : null]);
+	const [loadedDefs, joining] = await Promise.all([loadGameDefs(), room ? joinRoom(room, { t: "hello", name, rules: requestedRules, primary: savedPrimary() }) : null]);
 	let defs = loadedDefs;
 	// If the room didn't let us in, there's nothing to play anyway; draw the default map behind the message.
 	const roomMap = joining?.welcome?.rules.map ?? defaultMap(defs).lump;
@@ -117,6 +124,22 @@ export async function startGame(): Promise<void>
 		return view;
 	};
 	let itemsView = placeItems();
+	// Picking a primary while dead; the room hears about it at once and uses it for your next life.
+	const loadout = new LoadoutMenu();
+	loadout.onPick = (className) => connection.send({ t: "loadout", primary: className });
+	// OK grabs the mouse too (a click is allowed to), so you're ready to play when you appear.
+	loadout.onSpawn = () =>
+	{
+		lockPointer();
+		connection.send({ t: "spawn" });
+	};
+	let previews = new Map<string, string>();
+	const makePreviews = () =>
+	{
+		const guns = new Map(defs.playerClasses.flatMap((player) => loadoutPrimaries(defs, player)).map((info) => [info.name, info]));
+		void renderPreviews(renderer, library, defs, [...guns.values()]).then((made) => { previews = made; });
+	};
+	makePreviews();
 	const sounds = new SoundPlayer(Number(params.get("volume") ?? 0.5));
 	void sounds.setSounds(defs.sounds);
 
@@ -124,6 +147,8 @@ export async function startGame(): Promise<void>
 	const effects = new Effects(scene, arena.world, bloodParam && bloodParam in BLOOD_COLORS ? (bloodParam as BloodColor) : "red");
 	/** Inputs per message, from the room's rules. */
 	let inputBatch = 2;
+	/** Whether the room lets the kill command (K) work. */
+	let suicideAllowed = false;
 
 	// Your player, as predicted. Created by the server's welcome, started by its first snapshot.
 	let me: PlayerSim | null = null;
@@ -174,7 +199,7 @@ export async function startGame(): Promise<void>
 		const created = new LoopbackConnection(game, arena, requestedRules, Number(params.get("lag") ?? 0));
 		created.onMessage = (message) => receive(message);
 		created.onClose = (reason) => { status = reason; };
-		created.send({ t: "hello", name, rules: requestedRules });
+		created.send({ t: "hello", name, rules: requestedRules, primary: loadout.pick });
 		return created;
 	}
 
@@ -201,6 +226,7 @@ export async function startGame(): Promise<void>
 				myId = message.id;
 				me = new PlayerSim(defs, message.rules, message.seed);
 				inputBatch = message.rules.inputBatch === 1 ? 1 : 2;
+				suicideAllowed = message.rules.suicide === true;
 				started = false;
 				status = connection.label;
 				break;
@@ -294,16 +320,16 @@ export async function startGame(): Promise<void>
 	function faceKiller(sim: PlayerSim): void
 	{
 		const at = killer === null ? null : remotes.positionOf(killer);
-		const step = (from: number, to: number) =>
+		const step = (from: number, to: number, rate: number) =>
 		{
 			const delta = Math.atan2(Math.sin(to - from), Math.cos(to - from));
-			return Math.abs(delta) <= DEATH_TURN ? to : from + Math.sign(delta) * DEATH_TURN;
+			return Math.abs(delta) <= rate ? to : from + Math.sign(delta) * rate;
 		};
-		player.pitch = step(player.pitch, 0);
+		player.pitch = step(player.pitch, 0, DEATH_LEVEL);
 		if (!at)
 			return;
 		const p = sim.mover.position;
-		player.yaw = step(player.yaw, Math.atan2(-(at.x - p.x), -(at.z - p.z)));
+		player.yaw = step(player.yaw, Math.atan2(-(at.x - p.x), -(at.z - p.z)), DEATH_TURN);
 	}
 
 	function respawned(mine: PlayerSnapshot, spawnYaw: number): void
@@ -381,7 +407,7 @@ export async function startGame(): Promise<void>
 			case "kill":
 				if (event.victim === myId)
 					killer = event.killer === myId ? null : event.killer;
-				killfeed.push({ text: `${nameOf(event.killer)} [${tagOf(defs.classes, event.weapon)}] ${nameOf(event.victim)}`, until: now + KILLFEED_SECONDS });
+				killfeed.push({ text: event.killer === event.victim && event.weapon === null ? (event.victim === myId ? "you killed yourself" : `${nameOf(event.victim)} suicides`) : `${nameOf(event.killer)} [${tagOf(defs.classes, event.weapon)}] ${nameOf(event.victim)}`, until: now + KILLFEED_SECONDS });
 				break;
 			case "join":
 				killfeed.push({ text: `${event.name} joined`, until: now + KILLFEED_SECONDS });
@@ -407,7 +433,15 @@ export async function startGame(): Promise<void>
 		keys.add(e.code);
 		// The keys by position, so they're the number row (or pad) on any keyboard layout.
 		const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
-		if (digit && me)
+		if (digit && me && loadout.visible)
+		{
+			const offered = me.primaries;
+			const slots = me.slots.map((slot) => slot.filter((name) => offered.some((info) => info.name === name)));
+			const pick = pickWeapon(slots, Number(digit[1]), loadout.chosenAmong(offered), () => true);
+			if (pick)
+				loadout.choose(pick);
+		}
+		else if (digit && me)
 		{
 			const current = selectRequest ?? (me.weapon.pending ?? me.weapon.ready)?.info.name ?? null;
 			const pick = pickWeapon(me.slots, Number(digit[1]), current, (weapon) => me!.weapon.canSelect(weapon));
@@ -418,6 +452,13 @@ export async function startGame(): Promise<void>
 			buttons.zoom = pressed.zoom = true;
 		if (e.code === "KeyR")
 			buttons.reload = pressed.reload = true;
+		if (e.code === "KeyK" && !e.repeat && me?.alive)
+		{
+			if (suicideAllowed)
+				connection.send({ t: "kill" });
+			else
+				killfeed.push({ text: "This room doesn't allow the kill command (?suicide when opening it)", until: performance.now() / 1000 + KILLFEED_SECONDS });
+		}
 		if (e.code === "Tab")
 		{
 			e.preventDefault();
@@ -570,6 +611,15 @@ export async function startGame(): Promise<void>
 	{
 		if (!me)
 			return;
+		if (loadout.visible)
+		{
+			const offered = me.primaries;
+			const slots = me.slots.map((slot) => slot.filter((name) => offered.some((info) => info.name === name)));
+			const pick = nextWeapon(slots, loadout.chosenAmong(offered), step > 0 ? 1 : -1, () => true);
+			if (pick)
+				loadout.choose(pick);
+			return;
+		}
 		const current = selectRequest ?? (me.weapon.pending ?? me.weapon.ready)?.info.name ?? null;
 		const pick = nextWeapon(me.slots, current, step > 0 ? 1 : -1, (weapon) => me!.weapon.canSelect(weapon));
 		if (pick)
@@ -593,6 +643,7 @@ export async function startGame(): Promise<void>
 			void sounds.setSounds(defs.sounds);
 			itemsView.dispose();
 			itemsView = placeItems();
+			makePreviews();
 			connection.close();
 			me = null;
 			started = false;
@@ -628,7 +679,10 @@ export async function startGame(): Promise<void>
 		user: () => me?.weapon,
 		drawn: (id: number) => ({ tick: remotes.drawnTick, at: remotes.positionOf(id)?.toArray() }),
 		net: () => ({ map: arena.name, roomMap, brushes: arena.world.brushes.length, lastMismatch, hitsSeen, hitsConfirmed, dropped: connection instanceof LoopbackConnection ? connection.server.droppedInputs : null, id: myId, started, ping, corrections, health, unacked: unacked.length, players: scoreboard, status, renderTick: renderTick(), latestTick }),
-		state: () => ({ weapon: me?.weapon.ready?.info.name, sprite: me?.weapon.psprite.sprite, frame: me?.weapon.psprite.frame, y: me?.weapon.psprite.y }),
+		state: () => ({ weapon: me?.weapon.ready?.info.name, sprite: me?.weapon.psprite.sprite, frame: me?.weapon.psprite.frame, y: me?.weapon.psprite.y, weapons: me ? [...me.weapon.weapons.values()].map((w) => w.info.name) : [] }),
+		/** Offline only: the page's own game server. */
+		server: () => (connection instanceof LoopbackConnection ? connection.server : null),
+		loadout,
 	};
 
 	// Positions at the last two tics, so the camera can interpolate between them.
@@ -680,7 +734,8 @@ export async function startGame(): Promise<void>
 
 		eyePrevious.copy(eyeCurrent);
 		const events = me.step(input, arena.world);
-		deadHeight = me.alive ? null : Math.max(DEAD_VIEW_HEIGHT, (deadHeight ?? me.params.viewHeight) - 1 / UNITS_PER_METER);
+		// Before your first life there's no body to sink with.
+		deadHeight = me.alive || myLife === 0 ? null : Math.max(DEAD_VIEW_HEIGHT, (deadHeight ?? me.params.viewHeight) - 1 / UNITS_PER_METER);
 		deadTics = me.alive ? 0 : deadTics + 1;
 		if (!me.alive)
 			faceKiller(me);
@@ -821,9 +876,25 @@ export async function startGame(): Promise<void>
 		const text = hudText(me, nowSeconds);
 		if (hud.textContent !== text)
 			hud.textContent = text;
+		if (me && started && !me.alive)
+			showLoadout(me);
+		else if (loadout.visible)
+			loadout.hide();
 		perf?.record(interval, performance.now() - workStart, mouseThisFrame, mouseEventsThisFrame, renderer.info.render.triangles);
 		mouseThisFrame = mouseEventsThisFrame = 0;
 	});
+
+	function showLoadout(sim: PlayerSim): void
+	{
+		const offered = sim.primaries;
+		const keys = new Map<string, number>();
+		sim.slots.forEach((slot, number) => slot.forEach((name) => keys.set(name.toLowerCase(), number)));
+		const always = (defs.playerClasses[sim.moveClass]?.startItems ?? [])
+			.map((item) => defs.classes.get(item.name.toLowerCase()))
+			.filter((info): info is ClassInfo => info?.root === "weapon");
+		const ready = myLife === 0 || deadTics >= RESPAWN_PROMPT_TICS;
+		loadout.show(offered, keys, always, previews, ready ? "or fire or jump" : "", ready);
+	}
 
 	function hudText(sim: PlayerSim | null, now: number): string
 	{
@@ -834,7 +905,7 @@ export async function startGame(): Promise<void>
 		const mine = scoreboard.find((p) => p.id === myId);
 		const lines = [
 			net,
-			`${sim.alive ? `health ${health}   armor ${armor}` : deadTics >= RESPAWN_PROMPT_TICS ? "you died: fire or jump to respawn" : "you died"}   frags ${mine?.frags ?? 0}   deaths ${mine?.deaths ?? 0}`,
+			`${sim.alive ? `health ${health}   armor ${armor}` : myLife === 0 ? "fire or jump to spawn" : deadTics >= RESPAWN_PROMPT_TICS ? "you died: fire or jump to respawn" : "you died"}   frags ${mine?.frags ?? 0}   deaths ${mine?.deaths ?? 0}`,
 			`${tagOf(defs.classes, user.ready?.info.name ?? null)}${user.pending ? ` -> ${tagOf(defs.classes, user.pending.info.name)}` : ""}   ${ammoText(user)}   zoom ${user.zoomFactor.toFixed(1)}x`,
 			`${tagOf(defs.classes, defs.playerClasses[sim.moveClass]?.name ?? null)} movement   ${Math.round(sim.mover.movedSpeed * UNITS_PER_METER)} ups${sim.mover.onGround ? "" : "   (air)"}   hand ${viewmodel.hand}   blood ${effects.bloodColor}`,
 			"",
@@ -846,7 +917,7 @@ export async function startGame(): Promise<void>
 			for (const p of [...scoreboard].sort((a, b) => b.frags - a.frags || a.deaths - b.deaths))
 				lines.push(`${(p.id === myId ? `${p.name} (you)` : p.name).padEnd(22)}${String(p.frags).padStart(5)}${String(p.deaths).padStart(8)}${p.lagging ? "   lagging" : ""}`);
 		}
-		lines.push("", "click to look  WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  0-9 weapon slots  R reload  Tab scores  H hand  B blood  F5 reload weapon files (offline)", ...defs.warnings.slice(0, 4));
+		lines.push("", "click to look  WASD move  Space jump  M movement  LMB fire  RMB alt/zoom  Z zoom  0-9 weapon slots  R reload  K kill  Tab scores  H hand  B blood  F5 reload weapon files (offline)", ...defs.warnings.slice(0, 4));
 		return lines.join("\n");
 	}
 }

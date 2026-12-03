@@ -4,6 +4,7 @@ import { ClassInfo, compileClasses, FileReader, isDescendant, loadDecorate } fro
 import { DefsError } from "../defs/lexer";
 import { loadMapInfo, MapEntry, MapInfo } from "../defs/mapinfo";
 import { KNOWN_WEAPON_ACTIONS, WEAPON_CONSTANTS } from "../sim/weapons";
+import { loadoutPrimaries } from "./loadout";
 
 export interface GameData
 {
@@ -67,12 +68,14 @@ export function mapPath(lump: string): string
 	return `maps/${lump.toLowerCase()}.map`;
 }
 
-/** Every weapon any player class starts with, for loading their models ahead of time. */
+/** Every weapon any player class starts with or offers as a primary, for loading their models ahead of time. */
 export function startingWeapons(game: GameData): string[]
 {
 	const names = new Set<string>();
 	for (const player of game.playerClasses)
 	{
+		for (const info of loadoutPrimaries(game, player))
+			names.add(info.name);
 		for (const item of player.startItems)
 		{
 			const info = game.classes.get(item.name.toLowerCase());

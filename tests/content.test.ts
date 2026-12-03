@@ -20,7 +20,7 @@ import { makeActorsFgd } from "../tools/make-fgd";
 
 const root = join(__dirname, "../public/game");
 const read = async (path: string) => readFileSync(join(root, path), "utf8");
-const rules = { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null };
+const rules = { selectEmpty: false, autoSwitch: false, dummies: false, inputBatch: 2, map: null, suicide: false };
 let game: GameData;
 
 beforeAll(async () =>

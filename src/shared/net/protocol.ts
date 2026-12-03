@@ -58,11 +58,22 @@ export interface RoomRules
 	 * first map; the welcome's rules always name the map the room plays.
 	 */
 	map: string | null;
+	/** Whether the kill command works (it costs a frag, as in Doom). Always on offline. */
+	suicide: boolean;
 }
 
 export type ClientMessage =
-	/** rules only count for whoever creates the room. */
-	| { t: "hello"; name: string; rules: RoomRules }
+	/**
+	 * rules only count for whoever creates the room. primary: the gun picked for your first life
+	 * (a class name; see loadout.ts).
+	 */
+	| { t: "hello"; name: string; rules: RoomRules; primary?: string | null }
+	/** The primary for your next life. */
+	| { t: "loadout"; primary: string }
+	/** Spawn now, if you're waiting to and allowed to (the loadout menu's OK button). */
+	| { t: "spawn" }
+	/** Kill yourself, if the room's rules allow it. */
+	| { t: "kill" }
 	| { t: "input"; inputs: NetInput[] }
 	| { t: "ping"; time: number };
 
@@ -81,7 +92,10 @@ export interface PlayerSnapshot
 	weapon: string | null;
 	frags: number;
 	deaths: number;
-	/** Counts respawns, so the client knows not to slide a player from where they died. */
+	/**
+	 * Counts lives, so the client knows not to slide a player from where they died. 0: joined but
+	 * not spawned yet (picking a loadout), so not drawn.
+	 */
 	life: number;
 	dummy: boolean;
 	/** Meters per second, horizontal: picks the walk or idle animation. */

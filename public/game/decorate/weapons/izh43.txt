@@ -6,6 +6,7 @@ class SS_IZH43 : SS_Weapon
 		Weapon.SelectionOrder 400
 		Weapon.SlotNumber 3
 		Weapon.AmmoType "SS_Shells"
+		Weapon.AmmoGive 40
 		Weapon.AmmoUse 1
 		Weapon.AmmoType2 "SS_Shells" // "2" indicates altfire
 		Weapon.AmmoUse2 1
@@ -52,6 +53,10 @@ class SS_IZH43 : SS_Weapon
 
 	States
 	{
+		Spawn:
+			IZH43Pickup A -1
+			Stop
+
 		Select:
 			IZH43 A 1 A_Raise
 			Wait

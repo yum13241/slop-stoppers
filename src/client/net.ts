@@ -116,7 +116,7 @@ export class LoopbackConnection implements Connection
 			const parsed = JSON.parse(data) as ClientMessage;
 			if (parsed.t === "hello")
 			{
-				const joined = this.server.join(parsed.name);
+				const joined = this.server.join(parsed.name, parsed.primary ?? null);
 				this.id = joined.id;
 				this.deliver(joined.welcome);
 				return;
